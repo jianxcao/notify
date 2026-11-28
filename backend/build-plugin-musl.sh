@@ -21,16 +21,16 @@ show_help() {
     echo "Examples:"
     echo "  $0                                         # 构建 ./plugins/ 下所有插件"
     echo "  $0 ./plugins                               # 构建指定目录下所有插件"
-    echo "  $0 emby                                    # 构建 ./plugins/emby 插件"
-    echo "  $0 ./plugins/emby                         # 使用完整路径构建"
-    echo "  $0 -p linux/amd64 emby                    # 只构建 amd64 平台"
+    echo "  $0 demo                                    # 构建 ./plugins/demo 插件"
+    echo "  $0 ./plugins/demo                         # 使用完整路径构建"
+    echo "  $0 -p linux/amd64 demo                    # 只构建 amd64 平台"
     echo "  $0 -d                                      # 调试模式构建所有插件"
     echo ""
     echo "说明:"
     echo "  - 不指定参数时，自动构建 ./plugins/ 下所有插件"
     echo "  - 插件名会自动在 ./plugins/ 目录下查找"
     echo "  - 也可以直接指定完整的插件路径"
-    echo "  - 使用 Docker + Alpine Linux (golang:1.25.1-alpine) 构建"
+    echo "  - 使用 Docker + Alpine Linux (golang:1.27.4-alpine) 构建"
     echo "  - 输出文件格式: plugin-{GOOS}-{GOARCH}-musl.so"
     echo "  - 需要 Docker 环境支持"
 }
@@ -170,9 +170,6 @@ build_single_plugin() {
         GOARCH="${PARTS[1]}"
         OUTPUT_FILE="plugin-${GOOS}-${GOARCH}-musl.so"
         
-        echo "  🏗️  构建 $GOOS/$GOARCH (musl) [平台: $docker_platform]..."
-        build_total=$((build_total + 1))
-        
         # 确定 Docker 平台
         local docker_platform="linux/amd64"  # 默认平台
         if [ "$GOARCH" = "arm64" ]; then
@@ -180,6 +177,9 @@ build_single_plugin() {
         elif [ "$GOARCH" = "amd64" ]; then
             docker_platform="linux/amd64"
         fi
+        
+        echo "  🏗️  构建 $GOOS/$GOARCH (musl) [平台: $docker_platform]..."
+        build_total=$((build_total + 1))
         
         # 使用 Docker 构建（支持多架构）
         if docker run --rm \
@@ -189,7 +189,7 @@ build_single_plugin() {
             -e GOOS="$GOOS" \
             -e GOARCH="$GOARCH" \
             -e CGO_ENABLED=1 \
-            golang:1.25.1-alpine \
+            golang:1.27.4-alpine \
             sh -c "apk add --no-cache gcc musl-dev && go build -buildmode=plugin -ldflags='$LDFLAGS' -o '$OUTPUT_FILE' ." 2>/dev/null; then
             
             # 检查文件是否成功生成
@@ -210,7 +210,7 @@ build_single_plugin() {
     done
     
     echo "  📊 $plugin_name 构建结果: $build_success/$build_total 成功"
-    return 0
+    [ "$build_total" -gt 0 ] && [ "$build_success" -eq "$build_total" ]
 }
 
 # 批量构建插件的函数
@@ -298,8 +298,8 @@ fi
 
 # 拉取 Alpine Linux 镜像（支持多架构）
 echo "📦 检查 Alpine Linux 镜像..."
-if ! docker pull golang:1.25.1-alpine 2>/dev/null; then
-    echo "❌ 错误: 无法拉取 golang:1.25.1-alpine 镜像"
+if ! docker pull golang:1.27.4-alpine 2>/dev/null; then
+    echo "❌ 错误: 无法拉取 golang:1.27.4-alpine 镜像"
     exit 1
 fi
 

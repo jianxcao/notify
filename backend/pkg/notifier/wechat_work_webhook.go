@@ -51,7 +51,7 @@ func (w *WechatWorkWebhookNotifier) IsEnabled() bool {
 // Validate 验证配置是否有效
 func (w *WechatWorkWebhookNotifier) Validate() error {
 	if !w.config.Enabled {
-		return fmt.Errorf("企业微信群机器人未启用")
+		return nil
 	}
 
 	if w.config.Key == "" {
@@ -63,23 +63,22 @@ func (w *WechatWorkWebhookNotifier) Validate() error {
 
 // Send 发送通知消息
 func (w *WechatWorkWebhookNotifier) Send(ctx context.Context, message *NotificationMessage, targets []string) error {
+	if !w.config.Enabled {
+		return fmt.Errorf("企业微信群机器人未启用")
+	}
 	if err := w.Validate(); err != nil {
 		return err
 	}
 
-	// 发送消息
 	if message.Image != "" {
 		return w.SendNewsdownMessage(ctx, message)
 	}
 	return w.sendMarkdownMessage(ctx, message)
 }
 
-// buildMessage 构建消息内容
 func (w *WechatWorkWebhookNotifier) SendTextMessage(ctx context.Context, message *NotificationMessage) error {
-	// 构建完整的 webhook URL
 	webhookURL := fmt.Sprintf("%s/cgi-bin/webhook/send?key=%s", w.baseURL, w.config.Key)
 
-	// 企业微信群机器人消息格式
 	payload := map[string]interface{}{
 		"msgtype": "text",
 		"text": map[string]interface{}{
@@ -100,21 +99,24 @@ func (w *WechatWorkWebhookNotifier) SendTextMessage(ctx context.Context, message
 }
 
 func (w *WechatWorkWebhookNotifier) SendNewsdownMessage(ctx context.Context, message *NotificationMessage) error {
-	// 构建完整的 webhook URL
 	webhookURL := fmt.Sprintf("%s/cgi-bin/webhook/send?key=%s", w.baseURL, w.config.Key)
-	url := message.URL
-	if url == "" {
-		url = message.Image
+	linkURL := message.URL
+	if linkURL == "" {
+		linkURL = message.Image
 	}
-	// 企业微信群机器人消息格式
+	title := message.Title
+	if strings.TrimSpace(title) == "" {
+		title = "通知"
+	}
+
 	payload := map[string]interface{}{
 		"msgtype": "news",
 		"news": map[string]interface{}{
 			"articles": []map[string]interface{}{
 				{
-					"title":       message.Title,
+					"title":       title,
 					"description": message.Content,
-					"url":         url,
+					"url":         linkURL,
 					"picurl":      message.Image,
 				},
 			},
@@ -134,33 +136,27 @@ func (w *WechatWorkWebhookNotifier) SendNewsdownMessage(ctx context.Context, mes
 	return w.checkResp(resp)
 }
 
-// sendWebhookMessage 发送 webhook 消息
 func (w *WechatWorkWebhookNotifier) sendMarkdownMessage(ctx context.Context, message *NotificationMessage) error {
-
 	var content strings.Builder
 	if message.Image != "" {
 		content.WriteString(fmt.Sprintf("![%s](%s)\n\n", message.Title, message.Image))
 	}
-	// 添加标题
 	if message.Title != "" {
 		content.WriteString(fmt.Sprintf("**%s**\n\n", message.Title))
 	}
-
-	// 添加内容
 	if message.Content != "" {
 		content.WriteString(message.Content)
 		content.WriteString("\n\n")
 	}
-
-	// 添加时间戳
+	if message.URL != "" {
+		content.WriteString(fmt.Sprintf("[查看详情](%s)\n\n", message.URL))
+	}
 	if message.Timestamp != "" {
 		content.WriteString(fmt.Sprintf("⏰ %s", message.Timestamp))
 	}
 
-	// 构建完整的 webhook URL
 	webhookURL := fmt.Sprintf("%s/cgi-bin/webhook/send?key=%s", w.baseURL, w.config.Key)
 
-	// 企业微信群机器人消息格式
 	payload := map[string]interface{}{
 		"msgtype": "markdown_v2",
 		"markdown_v2": map[string]interface{}{
@@ -186,13 +182,11 @@ func (w *WechatWorkWebhookNotifier) checkResp(resp *resty.Response) error {
 		return fmt.Errorf("企业微信群机器人API返回错误状态码: %d, 响应: %s", resp.StatusCode(), resp.String())
 	}
 
-	// 解析响应
 	var result map[string]interface{}
 	if err := json.Unmarshal(resp.Body(), &result); err != nil {
 		return fmt.Errorf("解析企业微信群机器人响应失败: %w", err)
 	}
 
-	// 检查是否成功
 	if errcode, ok := result["errcode"].(float64); ok && errcode != 0 {
 		errmsg, _ := result["errmsg"].(string)
 		return fmt.Errorf("企业微信群机器人返回错误: errcode=%v, errmsg=%s", errcode, errmsg)

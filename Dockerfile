@@ -8,7 +8,7 @@ WORKDIR /app
 RUN npm install -g pnpm
 
 # 复制前端代码
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 
 # 安装依赖
 RUN pnpm install --frozen-lockfile
@@ -20,7 +20,7 @@ COPY frontend/ .
 RUN pnpm build
 
 # 后端构建阶段
-FROM golang:1.25.1-alpine AS backend-builder
+FROM golang:1.27.4-alpine AS backend-builder
 
 # 添加平台参数，由 Docker buildx 自动提供
 ARG TARGETPLATFORM
@@ -67,6 +67,8 @@ RUN CGO_ENABLED=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -a -installsuff
 # 运行阶段
 FROM alpine:latest
 
+ARG VERSION=v0.1.4
+
 # 安装ca-certificates、timezone数据、wget (用于健康检查)、gosu和shadow-utils
 RUN apk --no-cache add ca-certificates tzdata wget gosu shadow
 RUN apk add --no-cache dumb-init
@@ -105,6 +107,7 @@ RUN chmod -R 755 /app
 ENV PGID=1000
 ENV PUID=1000
 ENV UMASK=022
+ENV VERSION=${VERSION}
 ENV CONFIG_FILE=/config/config.yaml
 ENV PORT=8088
 ENV LOG_LEVEL=info

@@ -8,9 +8,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// setupLogRoutes 设置日志流相关路由
+// setupLogRoutes 设置日志流相关路由（受管理员认证保护）
 func (s *HTTPServer) setupLogRoutes(api *gin.RouterGroup) {
-	api.GET("/logs/stream", s.handleLogStream)
+	api.GET("/logs/stream", s.authMiddleware.BasicAuthMiddleware(), s.handleLogStream)
 }
 
 // handleLogStream 处理日志 SSE 流

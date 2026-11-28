@@ -7,11 +7,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/jianxcao/notify/backend/pkg/config"
 )
 
-var Logger *slog.Logger
+var Logger = slog.Default()
 
 // CallerSkipHandler wraps another handler and adjusts the source location
 type CallerSkipHandler struct {
@@ -54,25 +55,23 @@ func (h *CallerSkipHandler) Handle(ctx context.Context, r slog.Record) error {
 	return h.handler.Handle(ctx, r)
 }
 
-// 获取项目根目录路径（缓存避免重复计算）
-var projectRoot string
+// 获取项目根目录路径（并发安全地缓存，避免重复计算）
+var (
+	projectRoot     string
+	projectRootOnce sync.Once
+)
 
 func getProjectRoot() string {
-	if projectRoot == "" {
-		// 获取当前工作目录
+	projectRootOnce.Do(func() {
 		if wd, err := os.Getwd(); err == nil {
 			projectRoot = wd
-		} else {
-			// 如果获取工作目录失败，尝试通过可执行文件路径获取
-			if ex, err := os.Executable(); err == nil {
-				projectRoot = filepath.Dir(ex)
-			}
+		} else if ex, err := os.Executable(); err == nil {
+			projectRoot = filepath.Dir(ex)
 		}
-		// 确保路径以分隔符结尾，方便后续处理
 		if projectRoot != "" && !strings.HasSuffix(projectRoot, string(filepath.Separator)) {
 			projectRoot += string(filepath.Separator)
 		}
-	}
+	})
 	return projectRoot
 }
 

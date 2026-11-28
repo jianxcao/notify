@@ -1,7 +1,7 @@
 package emby
 
 import (
-	"emby-plugin/internal/log"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,7 +9,14 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
+
+	"github.com/jianxcao/notify/backend/pkg/logger"
 )
+
+var EmbyHTTPClient = &http.Client{
+	Timeout: 10 * time.Second,
+}
 
 type Emby struct {
 	apiKey  string
@@ -26,6 +33,7 @@ func NewEmby(host, apiKey string) *Emby {
 		baseURL: getBaseURL(host),
 	}
 }
+
 func getBaseURL(host string) string {
 	if strings.TrimSpace(host) == "" {
 		return ""
@@ -38,30 +46,31 @@ func getBaseURL(host string) string {
 	return base
 }
 
-func (e *Emby) FetchEmbyRemoteImageURL(itemID, imageType string) (string, error) {
+func (e *Emby) FetchEmbyRemoteImageURL(ctx context.Context, itemID, imageType string) (string, error) {
 	if e.host == "" {
 		return "", fmt.Errorf("emby_base_url 不能为空")
 	}
-	baseURL := e.baseURL
-	apiKey := e.apiKey
-	parsed, err := url.Parse(baseURL)
+	parsed, err := url.Parse(e.baseURL)
 	if err != nil {
 		return "", fmt.Errorf("无效的 emby_base_url: %w", err)
 	}
 	parsed.Path = path.Join(parsed.Path, "/Items/"+itemID+"/RemoteImages")
-	req, err := http.NewRequest(http.MethodGet, parsed.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return "", err
 	}
+	trimmedKey := strings.TrimSpace(e.apiKey)
 	q := req.URL.Query()
-	q.Set("api_key", strings.TrimSpace(apiKey))
+	q.Set("api_key", trimmedKey)
 	req.URL.RawQuery = q.Encode()
-	req.Header.Set("X-Emby-Token", strings.TrimSpace(apiKey))
-	resp, err := http.DefaultClient.Do(req)
+	req.Header.Set("X-Emby-Token", trimmedKey)
+
+	resp, err := EmbyHTTPClient.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(resp.Body)
 		return "", fmt.Errorf("emby http %d: %s", resp.StatusCode, string(body))
@@ -71,26 +80,15 @@ func (e *Emby) FetchEmbyRemoteImageURL(itemID, imageType string) (string, error)
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		return "", err
 	}
-	log.Logger.Debug("emby远程图片", "data", data)
-	if len(data.Images) > 100 {
+	logger.Debug("emby远程图片", "data", data)
+	if len(data.Images) > 0 {
 		for _, img := range data.Images {
 			if img.Type == imageType && strings.TrimSpace(img.URL) != "" {
 				return img.URL, nil
 			}
 		}
-		return data.Images[0].URL, nil
+		return strings.TrimSpace(data.Images[0].URL), nil
 	}
-	// 未命中远程图片则回退为本地图片地址: /Items/{id}/Images/{imageType}?api_key=...
-	// localURL, err := url.Parse(e.host)
-	// if err != nil {
-	// 	return "", err
-	// }
-	// localURL.Path = path.Join(localURL.Path, "/Items/"+itemID+"/Images/"+imageType)
-	// lq := localURL.Query()
-	// lq.Set("api_key", strings.TrimSpace(apiKey))
-	// localURL.RawQuery = lq.Encode()
-	// log.Logger.Debug("本地图片地址", "localURL", localURL.String())
-	// return localURL.String(), nil
 	return "", nil
 }
 

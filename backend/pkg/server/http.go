@@ -18,7 +18,6 @@ import (
 // HTTPServer HTTP服务器
 type HTTPServer struct {
 	app            *app.NotificationApp
-	config         *config.Config
 	router         *gin.Engine
 	server         *http.Server
 	authMiddleware *AuthMiddleware
@@ -27,17 +26,12 @@ type HTTPServer struct {
 
 // NewHTTPServer 创建HTTP服务器
 func NewHTTPServer(notificationApp *app.NotificationApp, addr string, configManager *config.ConfigManager, configFile string) *HTTPServer {
-	// 设置Gin模式
 	gin.SetMode(gin.ReleaseMode)
-
-	// 将当前配置设置到配置管理器中
-	configManager.Load() // 重新加载以确保一致性
 
 	server := &HTTPServer{
 		app:            notificationApp,
 		router:         gin.New(),
-		config:         configManager.GetConfig(),
-		authMiddleware: NewAuthMiddleware(configManager.GetConfig()),
+		authMiddleware: NewAuthMiddleware(),
 		configManager:  configManager,
 	}
 
@@ -78,30 +72,20 @@ func (s *HTTPServer) corsMiddleware() gin.HandlerFunc {
 
 // setupRoutes 设置所有路由
 func (s *HTTPServer) setupRoutes() {
-	// 设置静态文件服务 (前端资源)
 	s.setupStaticRoutes()
 
 	api := s.router.Group("/api/v1")
 
-	// 设置健康检查路由 (定义在 health_routes.go)
 	s.setupHealthRoutes(api)
-
-	// 设置通知路由 (定义在 notify_routes.go)
 	s.setupNotifyRoutes(api)
-
-	// 设置管理路由 (定义在 admin_routes.go)
 	s.setupAdminRoutes(api)
-
-	// 设置日志流路由 (定义在 log_routes.go)
 	s.setupLogRoutes(api)
 }
 
 // setupStaticRoutes 设置静态文件路由 (前端资源)
 func (s *HTTPServer) setupStaticRoutes() {
-	// 静态文件目录
 	staticDir := config.EnvCfg.STATIC_DIR
 
-	// 检查静态文件目录是否存在
 	if _, err := os.Stat(staticDir); os.IsNotExist(err) {
 		logger.Warn(fmt.Sprintf("静态文件目录不存在，跳过前端资源服务: %s", staticDir))
 		return
@@ -109,40 +93,45 @@ func (s *HTTPServer) setupStaticRoutes() {
 
 	logger.Info(fmt.Sprintf("启用前端静态文件服务, dir=%s", staticDir))
 
-	// 根路径重定向到index.html
+	indexFile := filepath.Join(staticDir, "index.html")
+	fs := gin.Dir(staticDir, false)
+	fileServerStatic := http.StripPrefix("/", http.FileServer(fs))
+
 	s.router.GET("/", func(c *gin.Context) {
-		c.File(filepath.Join(staticDir, "index.html"))
+		c.File(indexFile)
 	})
 	s.router.HEAD("/", func(c *gin.Context) {
-		// HEAD请求只返回头部，不需要文件内容
 		c.Status(http.StatusOK)
 	})
 
-	// 处理所有非API路径的静态文件服务
 	s.router.NoRoute(func(c *gin.Context) {
-		path := c.Request.URL.Path
+		reqPath := c.Request.URL.Path
 
-		// 如果是API请求，返回404
-		if path == "/api" || strings.HasPrefix(path, "/api/") {
+		if reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") {
 			c.JSON(http.StatusNotFound, gin.H{"error": "API endpoint not found"})
 			return
 		}
-		fs := gin.Dir(staticDir, false)
-		fileServerStatic := http.StripPrefix("/", http.FileServer(fs))
-		file, err := fs.Open(c.Request.URL.Path)
+
+		file, err := fs.Open(reqPath)
 		if err != nil {
-			c.File(filepath.Join(staticDir, "index.html"))
+			c.File(indexFile)
 			return
-		} else {
-			fileServerStatic.ServeHTTP(c.Writer, c.Request)
 		}
-		defer file.Close()
+		stat, statErr := file.Stat()
+		_ = file.Close()
+		if statErr != nil || stat.IsDir() {
+			c.File(indexFile)
+			return
+		}
+
+		fileServerStatic.ServeHTTP(c.Writer, c.Request)
 	})
 }
 
 // logSupportedApps 记录支持的应用端点
 func (s *HTTPServer) logSupportedApps() {
-	for appName, appConfig := range s.config.NotificationApps {
+	apps := s.configManager.GetNotificationApps()
+	for _, appConfig := range apps {
 		if !appConfig.Enabled {
 			continue
 		}
@@ -151,7 +140,7 @@ func (s *HTTPServer) logSupportedApps() {
 		if appConfig.Auth != nil && appConfig.Auth.Enabled {
 			authStatus = "需要Token认证"
 		}
-		logger.Info(fmt.Sprintf("支持应用端点: endpoint=/api/v1/notify/%s, app_name=%s, auth_status=%s", appName, appConfig.Name, authStatus))
+		logger.Info(fmt.Sprintf("支持应用端点: endpoint=/api/v1/notify/%s, app_name=%s, auth_status=%s", appConfig.AppID, appConfig.Name, authStatus))
 	}
 }
 

@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jianxcao/notify/backend/pkg/config"
 
@@ -13,10 +15,12 @@ import (
 
 // WechatWorkNotifier 企业微信通知服务
 type WechatWorkNotifier struct {
-	config      config.WechatWorkConfig
-	accessToken string
-	client      *resty.Client
-	baseURL     string
+	config         config.WechatWorkConfig
+	tokenMu        sync.Mutex
+	accessToken    string
+	tokenExpiresAt time.Time
+	client         *resty.Client
+	baseURL        string
 }
 
 // NewWechatWorkNotifier 创建企业微信通知服务实例
@@ -81,10 +85,16 @@ type MessageResponse struct {
 	ErrMsg  string `json:"errmsg"`
 }
 
-// getAccessToken 获取访问令牌
-func (w *WechatWorkNotifier) getAccessToken(ctx context.Context) error {
-	var result TokenResponse
+// getAccessToken 获取访问令牌（带并发安全的内存过期缓存，避免触发企业微信接口频控）
+func (w *WechatWorkNotifier) getAccessToken(ctx context.Context, failedToken string) (string, error) {
+	w.tokenMu.Lock()
+	defer w.tokenMu.Unlock()
 
+	if w.accessToken != "" && w.accessToken != failedToken && time.Now().Before(w.tokenExpiresAt) {
+		return w.accessToken, nil
+	}
+
+	var result TokenResponse
 	resp, err := w.client.R().
 		SetContext(ctx).
 		SetQueryParams(map[string]string{
@@ -93,21 +103,38 @@ func (w *WechatWorkNotifier) getAccessToken(ctx context.Context) error {
 		}).
 		SetResult(&result).
 		Get(fmt.Sprintf("%s/cgi-bin/gettoken", w.baseURL))
-	fmt.Println("body", resp.RawBody())
 	if err != nil {
-		return fmt.Errorf("请求失败: %w", err)
+		return "", fmt.Errorf("请求失败: %w", err)
 	}
 
 	if !resp.IsSuccess() {
-		return fmt.Errorf("HTTP请求失败，状态码: %d", resp.StatusCode())
+		return "", fmt.Errorf("HTTP请求失败，状态码: %d", resp.StatusCode())
 	}
 
 	if result.ErrCode != 0 {
-		return fmt.Errorf("获取访问令牌失败: %s", result.ErrMsg)
+		return "", fmt.Errorf("获取访问令牌失败: %s", result.ErrMsg)
 	}
 
+	ttl := time.Duration(result.ExpiresIn) * time.Second
+	if ttl <= 5*time.Minute {
+		ttl = 7000 * time.Second
+	} else {
+		ttl -= 5 * time.Minute
+	}
 	w.accessToken = result.AccessToken
-	return nil
+	w.tokenExpiresAt = time.Now().Add(ttl)
+
+	return w.accessToken, nil
+}
+
+func normalizeTargets(targets []string) []string {
+	var res []string
+	for _, t := range targets {
+		if trimmed := strings.TrimSpace(t); trimmed != "" {
+			res = append(res, trimmed)
+		}
+	}
+	return res
 }
 
 // Send 发送通知消息
@@ -118,13 +145,8 @@ func (w *WechatWorkNotifier) Send(ctx context.Context, message *NotificationMess
 	if len(targets) == 0 && w.config.Targets != "" {
 		targets = strings.Split(w.config.Targets, ",")
 	}
+	targets = normalizeTargets(targets)
 
-	// 获取访问令牌
-	if err := w.getAccessToken(ctx); err != nil {
-		return fmt.Errorf("获取访问令牌失败: %w", err)
-	}
-	// TODO: 消息超过2048字符的处理
-	// 如果有图片，发送图文消息，否则发送文本消息
 	if message.Image != "" {
 		return w.sendNewsMessage(ctx, message, targets)
 	}
@@ -132,14 +154,31 @@ func (w *WechatWorkNotifier) Send(ctx context.Context, message *NotificationMess
 	return w.sendTextMessage(ctx, message, targets)
 }
 
-// sendTextMessage 发送文本消息
-func (w *WechatWorkNotifier) sendTextMessage(ctx context.Context, message *NotificationMessage, targets []string) error {
-	// 构建消息内容
-	content := fmt.Sprintf("%s\n%s", message.Title, message.Content)
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	suffix := "..."
+	limit := maxBytes - len(suffix)
+	if limit <= 0 {
+		return s[:maxBytes]
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit] + suffix
+}
 
-	// 构建发送消息的请求体
+// sendTextMessage 发送文本消息（超过企业微信 2048 字节上限时按 UTF-8 字符边界安全截断）
+func (w *WechatWorkNotifier) sendTextMessage(ctx context.Context, message *NotificationMessage, targets []string) error {
+	content := fmt.Sprintf("%s\n%s", message.Title, message.Content)
+	if message.URL != "" {
+		content = fmt.Sprintf("%s\n%s", content, message.URL)
+	}
+	content = truncateUTF8Bytes(content, 2048)
+
 	requestBody := map[string]interface{}{
-		"touser":  "@all", // 默认发送给所有人，可以根据targets参数调整
+		"touser":  "@all",
 		"msgtype": "text",
 		"agentid": w.config.AgentID,
 		"text": map[string]string{
@@ -147,9 +186,8 @@ func (w *WechatWorkNotifier) sendTextMessage(ctx context.Context, message *Notif
 		},
 	}
 
-	// 如果指定了目标用户
 	if len(targets) > 0 {
-		requestBody["touser"] = joinStrings(targets, "|")
+		requestBody["touser"] = strings.Join(targets, "|")
 	}
 
 	return w.sendMessage(ctx, requestBody)
@@ -157,12 +195,20 @@ func (w *WechatWorkNotifier) sendTextMessage(ctx context.Context, message *Notif
 
 // sendNewsMessage 发送图文消息
 func (w *WechatWorkNotifier) sendNewsMessage(ctx context.Context, message *NotificationMessage, targets []string) error {
-	// 构建图文消息
+	linkURL := message.URL
+	if linkURL == "" {
+		linkURL = message.Image
+	}
+	title := message.Title
+	if strings.TrimSpace(title) == "" {
+		title = "通知"
+	}
+
 	articles := []map[string]interface{}{
 		{
-			"title":       message.Title,
+			"title":       title,
 			"description": message.Content,
-			"url":         message.URL, // 使用通知消息中的URL
+			"url":         linkURL,
 			"picurl":      message.Image,
 		},
 	}
@@ -176,32 +222,35 @@ func (w *WechatWorkNotifier) sendNewsMessage(ctx context.Context, message *Notif
 		},
 	}
 
-	// 如果指定了目标用户
 	if len(targets) > 0 {
-		requestBody["touser"] = joinStrings(targets, "|")
+		requestBody["touser"] = strings.Join(targets, "|")
 	}
 
 	return w.sendMessage(ctx, requestBody)
 }
 
-// sendMessage 发送消息到企业微信
+// sendMessage 发送消息到企业微信（遇到 token 失效时自动刷新重试一次，并发下避免重复刷新）
 func (w *WechatWorkNotifier) sendMessage(ctx context.Context, requestBody map[string]interface{}) error {
-	var result MessageResponse
-
-	resp, err := w.client.R().
-		SetContext(ctx).
-		SetQueryParam("access_token", w.accessToken).
-		SetHeader("Content-Type", "application/json").
-		SetBody(requestBody).
-		SetResult(&result).
-		Post(fmt.Sprintf("%s/cgi-bin/message/send", w.baseURL))
-
+	token, err := w.getAccessToken(ctx, "")
 	if err != nil {
-		return fmt.Errorf("发送请求失败: %w", err)
+		return fmt.Errorf("获取访问令牌失败: %w", err)
 	}
 
-	if !resp.IsSuccess() {
-		return fmt.Errorf("HTTP请求失败，状态码: %d", resp.StatusCode())
+	result, err := w.postMessage(ctx, token, requestBody)
+	if err != nil {
+		return err
+	}
+
+	// 40014: 不合法的 access_token, 42001: access_token 已过期, 40001: 凭证无效
+	if result.ErrCode == 40014 || result.ErrCode == 42001 || result.ErrCode == 40001 {
+		token, err = w.getAccessToken(ctx, token)
+		if err != nil {
+			return fmt.Errorf("刷新访问令牌失败: %w", err)
+		}
+		result, err = w.postMessage(ctx, token, requestBody)
+		if err != nil {
+			return err
+		}
 	}
 
 	if result.ErrCode != 0 {
@@ -211,21 +260,24 @@ func (w *WechatWorkNotifier) sendMessage(ctx context.Context, requestBody map[st
 	return nil
 }
 
-// joinStrings 连接字符串切片
-func joinStrings(strs []string, sep string) string {
-	if len(strs) == 0 {
-		return ""
-	}
-	if len(strs) == 1 {
-		return strs[0]
+func (w *WechatWorkNotifier) postMessage(ctx context.Context, token string, requestBody map[string]interface{}) (*MessageResponse, error) {
+	var result MessageResponse
+
+	resp, err := w.client.R().
+		SetContext(ctx).
+		SetQueryParam("access_token", token).
+		SetHeader("Content-Type", "application/json").
+		SetBody(requestBody).
+		SetResult(&result).
+		Post(fmt.Sprintf("%s/cgi-bin/message/send", w.baseURL))
+
+	if err != nil {
+		return nil, fmt.Errorf("发送请求失败: %w", err)
 	}
 
-	var result string
-	for i, s := range strs {
-		if i > 0 {
-			result += sep
-		}
-		result += s
+	if !resp.IsSuccess() {
+		return nil, fmt.Errorf("HTTP请求失败，状态码: %d", resp.StatusCode())
 	}
-	return result
+
+	return &result, nil
 }
