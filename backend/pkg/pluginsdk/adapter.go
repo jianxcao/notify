@@ -80,6 +80,12 @@ func (a *Adapter) Process(ctx context.Context, input map[string]any, settings ma
 	}
 	out := m.Call(args)
 
+	if !out[1].IsNil() {
+		if err, ok := out[1].Interface().(error); ok && err != nil {
+			return nil, err
+		}
+	}
+
 	var res *Output
 	var err error
 	if !out[0].IsNil() {
@@ -88,13 +94,7 @@ func (a *Adapter) Process(ctx context.Context, input map[string]any, settings ma
 			return nil, err
 		}
 	}
-	if !out[1].IsNil() {
-		err = out[1].Interface().(error)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return res, err
+	return res, nil
 }
 
 // convertOutput 用反射将任意来源的 Output 转成本包的 Output
@@ -137,7 +137,7 @@ func convertOutput(v any) (*Output, error) {
 		case "IsNotify":
 			res.IsNotify = val.Bool()
 		case "Meta":
-			if !val.IsNil() {
+			if val.Kind() != reflect.Ptr || !val.IsNil() {
 				meta, err := convertMeta(val.Interface())
 				if err != nil {
 					return nil, err

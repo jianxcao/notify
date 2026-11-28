@@ -35,7 +35,6 @@ func NewDingTalkNotifier(cfg config.DingTalkConfig) *DingTalkNotifier {
 	client.SetRetryCount(3)
 	client.SetRetryWaitTime(2 * time.Second)
 
-	// 如果配置了代理，设置代理
 	if cfg.Proxy != "" {
 		client.SetProxy(cfg.Proxy)
 	}
@@ -91,15 +90,14 @@ func (d *DingTalkNotifier) Send(ctx context.Context, message *NotificationMessag
 	if len(targets) == 0 && d.config.Targets != "" {
 		targets = strings.Split(d.config.Targets, ",")
 	}
+	targets = normalizeTargets(targets)
 
-	// 构建查询参数
 	queryParams := map[string]string{
 		"access_token": d.config.AccessToken,
 	}
 
-	// 如果配置了密钥，添加签名
 	if d.config.Secret != "" {
-		timestamp := time.Now().UnixNano() / 1e6
+		timestamp := time.Now().UnixMilli()
 		sign, err := d.generateSign(timestamp)
 		if err != nil {
 			return fmt.Errorf("生成签名失败: %w", err)
@@ -108,76 +106,46 @@ func (d *DingTalkNotifier) Send(ctx context.Context, message *NotificationMessag
 		queryParams["sign"] = sign
 	}
 
-	// 根据是否有图片选择不同的消息类型
-	var requestBody map[string]interface{}
-	// if message.Image != "" {
-	// 	requestBody = d.buildFeedCardMessage(message, targets)
-	// } else {
-	// 	requestBody = d.buildMarkdownMessage(message, targets)
-	// }
-	//全部用 markdown
-	requestBody = d.buildMarkdownMessage(message, targets)
-
+	requestBody := d.buildMarkdownMessage(message, targets)
 	return d.sendMessage(ctx, queryParams, requestBody)
 }
 
 // buildMarkdownMessage 构建Markdown消息
 func (d *DingTalkNotifier) buildMarkdownMessage(message *NotificationMessage, targets []string) map[string]interface{} {
-	content := message.Content
+	var sb strings.Builder
 	if message.Image != "" {
-		content = fmt.Sprintf("![](%s)\n\n%s", message.Image, message.Content)
+		sb.WriteString(fmt.Sprintf("![](%s)\n\n", message.Image))
+	}
+	sb.WriteString(message.Content)
+	if message.URL != "" {
+		sb.WriteString(fmt.Sprintf("\n\n[查看详情](%s)", message.URL))
 	}
 
 	requestBody := map[string]interface{}{
 		"msgtype": "markdown",
 		"markdown": map[string]interface{}{
 			"title": message.Title,
-			"text":  content,
+			"text":  sb.String(),
 		},
 	}
-	// 使用正则表达式检测 target 是不是一个有效的手机号，是手机号的放在一起，其他类型的放在一起
+
 	phoneTargets := []string{}
 	otherTargets := []string{}
 	for _, target := range targets {
 		if utils.IsMobilePhone(target) {
-			phoneTargets = append(phoneTargets, target)
+			cleanPhone := strings.ReplaceAll(strings.ReplaceAll(target, " ", ""), "-", "")
+			phoneTargets = append(phoneTargets, cleanPhone)
 		} else {
 			otherTargets = append(otherTargets, target)
 		}
 	}
-	// 如果指定了@用户
+
 	if len(targets) > 0 {
 		requestBody["at"] = map[string]interface{}{
 			"atMobiles": phoneTargets,
 			"atUserIds": otherTargets,
 			"isAtAll":   false,
 		}
-	}
-
-	return requestBody
-}
-
-// buildFeedCardMessage 构建FeedCard消息（支持图片）
-func (d *DingTalkNotifier) buildFeedCardMessage(message *NotificationMessage, targets []string) map[string]interface{} {
-	links := []map[string]interface{}{
-		{
-			"title":      message.Title,
-			"messageURL": message.URL, // 使用通知消息中的URL
-			"picURL":     message.Image,
-		},
-	}
-
-	requestBody := map[string]interface{}{
-		"msgtype": "feedCard",
-		"feedCard": map[string]interface{}{
-			"links": links,
-		},
-	}
-
-	// FeedCard类型不支持@功能，如果需要@用户，可以先发送一个文本消息
-	if len(targets) > 0 {
-		// 这里可以考虑先发送一个@消息，再发送图片卡片
-		// 为了简化，暂时忽略@功能
 	}
 
 	return requestBody

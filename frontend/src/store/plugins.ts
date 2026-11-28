@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import http from '@/common/axiosConfig'
-import { useToast } from 'vue-toast-notification'
+import { deepClone } from '@/common/utils'
+import { useToastNotify } from '@/store/ui'
 
-const toast = useToast()
+const toast = useToastNotify()
+
 export interface UIConfig {
   component: string
   text?: string
@@ -46,47 +48,86 @@ export const usePluginsStore = defineStore('plugins', {
         const res = await http.get<PluginInfo[]>('/admin/plugins')
         if (res.code === 0 && Array.isArray(res.data)) {
           this.list = res.data
+        } else {
+          toast.error(res.msg || '获取插件列表失败')
         }
+      } catch (error: any) {
+        console.error('获取插件列表失败:', error)
+        toast.error(error?.response?.data?.msg || '获取插件列表失败')
       } finally {
         this.loading = false
       }
     },
     async fetchOne(id: string) {
-      const res = await http.get<PluginInfo>(`/admin/plugins/${id}`)
+      const res = await http.get<PluginInfo>(`/admin/plugins/${encodeURIComponent(id)}`)
       if (res.code === 0 && res.data) {
         const idx = this.list.findIndex((p) => p.id === id)
-        if (idx >= 0) this.list[idx] = res.data
-        else this.list.push(res.data)
+        if (idx >= 0) {
+          this.list[idx] = res.data
+        } else {
+          this.list.push(res.data)
+        }
       }
+      return res.data
     },
     async setEnabled(id: string, enabled: boolean) {
-      const url = enabled ? `/admin/plugins/${id}/enable` : `/admin/plugins/${id}/disable`
-      const res = await http.request<{ message?: string }>({ method: 'PUT', url })
-      if (res.code === 0) {
-        toast.success('插件设置成功')
-        const target = this.list.find((p) => p.id === id)
-        if (target) target.enabled = enabled
-      } else {
+      const url = enabled
+        ? `/admin/plugins/${encodeURIComponent(id)}/enable`
+        : `/admin/plugins/${encodeURIComponent(id)}/disable`
+      let bizFailed = false
+      try {
+        const res = await http.request<{ message?: string }>({ method: 'PUT', url })
+        if (res.code === 0) {
+          toast.success(enabled ? '插件已启用' : '插件已停用')
+          const target = this.list.find((p) => p.id === id)
+          if (target) {
+            target.enabled = enabled
+          }
+          return res
+        }
+        bizFailed = true
+        const errMsg = res.msg || '插件设置失败'
         console.error('插件设置失败:', res)
-        toast.error(res.msg || '插件设置失败')
+        toast.error(errMsg)
+        throw new Error(errMsg)
+      } catch (error: any) {
+        if (!bizFailed) {
+          console.error('插件设置失败:', error)
+          toast.error(error?.response?.data?.msg || '插件设置失败')
+        }
+        throw error
       }
-      return res
     },
     async updateSettings(id: string, settings: Record<string, any>) {
-      const res = await http.request<{ message?: string }>({
-        method: 'PUT',
-        url: `/admin/plugins/${id}/config`,
-        data: { settings },
-      })
-      if (res.code === 0) {
-        toast.success('插件配置更新成功')
-        const target = this.list.find((p) => p.id === id)
-        if (target) target.settings = settings
+      let bizFailed = false
+      try {
+        const res = await http.request<{ message?: string }>({
+          method: 'PUT',
+          url: `/admin/plugins/${encodeURIComponent(id)}/config`,
+          data: { settings },
+        })
+        if (res.code === 0) {
+          toast.success('插件配置更新成功')
+          const target = this.list.find((p) => p.id === id)
+          if (target) {
+            target.settings = deepClone(settings)
+          }
+          return res
+        }
+        bizFailed = true
+        const errMsg = res.msg || '插件配置更新失败'
+        toast.error(errMsg)
+        throw new Error(errMsg)
+      } catch (error: any) {
+        if (!bizFailed) {
+          console.error('插件配置更新失败:', error)
+          toast.error(error?.response?.data?.msg || '插件配置更新失败')
+        }
+        throw error
       }
-      return res
     },
     async testPlugin(id: string, input: Record<string, any>) {
-      const res = await http.post<any>(`/admin/plugins/${id}/test`, { input })
+      const res = await http.post<any>(`/admin/plugins/${encodeURIComponent(id)}/test`, { input })
       return res
     },
   },

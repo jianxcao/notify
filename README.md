@@ -6,7 +6,7 @@
 [![GitHub issues](https://img.shields.io/github/issues/jianxcao/notify)](https://github.com/jianxcao/notify/issues)
 [![Docker Pulls](https://img.shields.io/docker/pulls/jianxcao/notify)](https://hub.docker.com/r/jianxcao/notify)
 <!-- [![GitHub release](https://img.shields.io/github/v/release/jianxcao/notify)](https://github.com/jianxcao/notify/releases) -->
-[![Go Version](https://img.shields.io/badge/Go-1.21+-blue.svg)](https://golang.org/)
+[![Go Version](https://img.shields.io/badge/Go-1.27+-blue.svg)](https://golang.org/)
 [![Vue Version](https://img.shields.io/badge/Vue-3.5+-green.svg)](https://vuejs.org/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/jianxcao/notify/pulls)
 
@@ -156,7 +156,7 @@ docker-compose up -d
 #### 后端服务
 
 1. **环境要求**
-- Go 1.21+
+- Go 1.27+
 - 依赖管理：Go Modules
 
 2. **运行步骤**

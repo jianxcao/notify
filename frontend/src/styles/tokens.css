@@ -1,0 +1,59 @@
+/* ==========================================================================
+   Notify Design System — Primitive & Structural Tokens
+   Zero violet/purple policy enforced across all tokens.
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
+    'Hiragino Sans GB', 'Plus Jakarta Sans', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono:
+    'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Monaco, Consolas, 'Liberation Mono',
+    monospace;
+
+  /* Border Radii — Apple Liquid Glass & Modern Precision Scale */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
+  /* Safe Area Insets (iOS Standalone PWA & Notch Support) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* Layout Metrics */
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 72px;
+  --header-height: 60px;
+  --mobile-tabbar-height: 64px;
+
+  /* Motion & Tactile Curves */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+  --duration-slow: 320ms;
+
+  /* Z-Index Scale */
+  --z-sticky: 30;
+  --z-sidebar: 40;
+  --z-tabbar: 45;
+  --z-dropdown: 60;
+  --z-modal: 80;
+  --z-confirm: 90;
+  --z-toast: 100;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+  }
+}

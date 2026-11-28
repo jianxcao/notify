@@ -1,7 +1,8 @@
 #!/bin/bash
 
-# 默认构建平台
+# 默认构建平台与 Go 版本（需与宿主程序 Go 版本保持一致）
 DEFAULT_PLATFORMS="linux/amd64,linux/arm64,darwin/amd64,darwin/arm64"
+DEFAULT_GO_VERSION="${XGO_GO_VERSION:-1.27.4}"
 
 # 帮助信息
 show_help() {
@@ -10,13 +11,14 @@ show_help() {
     echo "Options:"
     echo "  -p, --platforms    指定构建平台 (例如: linux/amd64,darwin/arm64)"
     echo "                     默认: $DEFAULT_PLATFORMS"
+    echo "  -g, --go           指定 xgo 使用的 Go 版本 (默认: $DEFAULT_GO_VERSION)"
     echo "  -d, --debug        启用调试模式 (不压缩二进制文件)"
     echo "  -h, --help         显示帮助信息"
     echo ""
     echo "Examples:"
     echo "  $0                 # 构建所有插件"
-    echo "  $0 emby            # 只构建 emby 插件"
-    echo "  $0 -p linux/amd64 emby  # 自定义平台构建 emby 插件"
+    echo "  $0 demo            # 只构建 demo 插件"
+    echo "  $0 -p linux/amd64 demo  # 自定义平台构建 demo 插件"
     echo "  $0 -d              # 调试模式构建所有插件"
     echo ""
     echo "说明:"
@@ -26,6 +28,7 @@ show_help() {
 
 # 解析命令行参数
 PLATFORMS="$DEFAULT_PLATFORMS"
+GO_VERSION="$DEFAULT_GO_VERSION"
 DEBUG_MODE=0
 PLUGIN_NAME=""
 
@@ -33,6 +36,10 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         -p|--platforms)
             PLATFORMS="$2"
+            shift 2
+            ;;
+        -g|--go)
+            GO_VERSION="$2"
             shift 2
             ;;
         -d|--debug)
@@ -74,8 +81,9 @@ build_plugin_impl() {
     
     echo "📦 目标平台: $PLATFORMS"
     
-    # 使用 xgo 构建
-    xgo --targets="$PLATFORMS" \
+    # 使用 xgo 构建（显式锁定 Go 版本，确保与主程序一致）
+    xgo --go="$GO_VERSION" \
+        --targets="$PLATFORMS" \
         --buildmode=plugin \
         --ldflags="$LDFLAGS" \
         --out="plugin" \
@@ -88,21 +96,17 @@ build_plugin_impl() {
         return 1
     fi
     
-    # 重命名输出文件
+    # 重命名输出文件（跳过 musl 产物，兼容 macOS .dylib 及版本号后缀）
     for file in plugin-*; do
-        if [[ -f "$file" ]]; then
-            # 提取平台信息
+        if [[ -f "$file" && "$file" != *-musl.so ]]; then
             platform=${file#plugin-}
+            platform=${platform%.so}
+            platform=${platform%.dylib}
+            platform=${platform%.exe}
+            platform=${platform%.dll}
+            platform=$(echo "$platform" | sed -E 's/^darwin-[0-9.]+-/darwin-/')
             
-            # 移除各种可能的扩展名，只保留平台信息
-            platform=${platform%.so}     # 移除 .so
-            platform=${platform%.exe}    # 移除 .exe
-            platform=${platform%.dll}    # 移除 .dll
-            
-            # 生成最终文件名
             final_name="plugin-${platform}.so"
-            
-            # 重命名（如果文件名不同的话）
             if [[ "$file" != "$final_name" ]]; then
                 mv "$file" "$final_name"
             fi

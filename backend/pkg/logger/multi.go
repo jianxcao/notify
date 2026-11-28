@@ -17,7 +17,9 @@ func (m multiHandler) Enabled(ctx context.Context, lvl slog.Level) bool {
 }
 func (m multiHandler) Handle(ctx context.Context, r slog.Record) error {
 	for _, h := range m.hs {
-		_ = h.Handle(ctx, r) // 忽略单个 handler 出错
+		if h.Enabled(ctx, r.Level) {
+			_ = h.Handle(ctx, r.Clone()) // 忽略单个 handler 出错
+		}
 	}
 	return nil
 }

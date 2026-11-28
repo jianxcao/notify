@@ -1,0 +1,98 @@
+/* ==========================================================================
+   Apple iOS 26 / macOS Tahoe Liquid Glass Optical Engine
+   Multi-stop ambient wallpaper canvases + refractive frosted surfaces +
+   crisp inner specular rim highlights + fallback support.
+   ========================================================================== */
+
+/* Ambient Refractive Canvas for Liquid Glass · Light */
+html[data-theme='liquid-glass-light'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 72% 58% at 12% 8%, rgba(56, 189, 248, 0.24), transparent 65%),
+    radial-gradient(ellipse 64% 52% at 88% 14%, rgba(20, 184, 166, 0.18), transparent 62%),
+    radial-gradient(ellipse 68% 60% at 52% 92%, rgba(14, 165, 233, 0.16), transparent 66%),
+    radial-gradient(ellipse 46% 42% at 82% 76%, rgba(251, 191, 36, 0.09), transparent 60%),
+    linear-gradient(160deg, #e5f0fb 0%, #eff6fc 48%, #e8f4f2 100%);
+}
+
+/* Ambient Aurora Canvas for Liquid Glass · Dark */
+html[data-theme='liquid-glass-dark'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 55% at 14% 10%, rgba(14, 165, 233, 0.2), transparent 64%),
+    radial-gradient(ellipse 60% 50% at 86% 16%, rgba(16, 185, 129, 0.14), transparent 62%),
+    radial-gradient(ellipse 66% 58% at 48% 95%, rgba(6, 182, 212, 0.13), transparent 66%),
+    radial-gradient(ellipse 44% 38% at 82% 78%, rgba(245, 158, 11, 0.06), transparent 58%),
+    linear-gradient(165deg, #050a13 0%, #07101e 52%, #050c16 100%);
+}
+
+/* Adaptive Glass Surface (activates refraction when theme has data-glass="true" or explicit .is-glass) */
+.glass-surface {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-glass='true'] .glass-surface,
+.glass-surface.force-glass {
+  background: var(--bg-surface);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* Elevated Popover / Modal / Floating Dock Glass */
+.glass-elevated {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+}
+
+html[data-glass='true'] .glass-elevated {
+  background: var(--bg-elevated);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular), var(--shadow-lg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* Sticky Translucent Chrome (Header / Sidebar / Mobile Floating Tab Bar) */
+.glass-chrome {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+html[data-glass='true'] .glass-chrome {
+  background: var(--bg-surface);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-specular);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+html[data-glass='false'] .glass-chrome {
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Graceful fallback if backdrop-filter is unsupported */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-theme='liquid-glass-light'] {
+    --bg-surface: rgba(255, 255, 255, 0.96);
+    --bg-elevated: #ffffff;
+  }
+  html[data-theme='liquid-glass-dark'] {
+    --bg-surface: rgba(15, 23, 38, 0.95);
+    --bg-elevated: #121c2e;
+  }
+}

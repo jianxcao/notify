@@ -8,110 +8,118 @@ const router = createRouter({
       path: '/login',
       name: 'Login',
       component: () => import('@/pages/LoginPage.vue'),
-      meta: { requiresAuth: false },
+      meta: {
+        requiresAuth: false,
+        title: '管理员登录',
+      },
     },
     {
       path: '/',
-      component: () => import('@/components/Layout.vue'),
+      component: () => import('@/components/layout/AppShell.vue'),
       meta: { requiresAuth: true },
-      redirect: '/dashboard',
       children: [
         {
-          path: '/dashboard',
+          path: 'dashboard',
+          alias: '',
           name: 'Dashboard',
           component: () => import('@/pages/DashboardPage.vue'),
           meta: {
             requiresAuth: true,
-            title: '仪表板',
+            title: '仪表盘',
+            subtitle: '系统健康与通知路由拓扑总览',
           },
         },
         {
-          path: '/dashboard',
-          redirect: '/',
-        },
-        {
-          path: '/apps',
+          path: 'apps',
           name: 'Apps',
           component: () => import('@/pages/AppsPage.vue'),
           meta: {
             requiresAuth: true,
             title: '通知应用',
+            subtitle: 'Webhook 接入点与多渠道路由编排',
           },
         },
         {
-          path: '/notifiers',
+          path: 'notifiers',
           name: 'Notifiers',
           component: () => import('@/pages/NotifiersPage.vue'),
           meta: {
             requiresAuth: true,
-            title: '通知服务配置',
+            title: '通知渠道',
+            subtitle: '企业微信、Telegram、钉钉与飞书实例管理',
           },
         },
         {
-          path: '/templates',
+          path: 'templates',
           name: 'Templates',
           component: () => import('@/pages/TemplatesPage.vue'),
           meta: {
             requiresAuth: true,
-            title: '模板管理',
+            title: '消息模板',
+            subtitle: '消息渲染语法与实时预览工作室',
           },
         },
         {
-          path: '/logs',
-          name: 'Logs',
-          component: () => import('@/pages/LogsPage.vue'),
-          meta: {
-            requiresAuth: true,
-            title: '日志',
-          },
-        },
-        {
-          path: '/plugins',
+          path: 'plugins',
           name: 'Plugins',
           component: () => import('@/pages/PluginsPage.vue'),
           meta: {
             requiresAuth: true,
-            title: '插件管理',
+            title: '插件中心',
+            subtitle: '数据转换插件参数配置与沙盒调试',
+          },
+        },
+        {
+          path: 'logs',
+          name: 'Logs',
+          component: () => import('@/pages/LogsPage.vue'),
+          meta: {
+            requiresAuth: true,
+            title: '实时日志',
+            subtitle: 'SSE 服务端实时事件流控制台',
           },
         },
       ],
     },
     {
-      // 404 页面
       path: '/:pathMatch(.*)*',
-      redirect: '/',
+      redirect: '/dashboard',
     },
   ],
 })
 
-// 路由守卫
 router.beforeEach(async (to, _, next) => {
   const authStore = useAuthStore()
 
-  // 如果是登录页面，直接通过
+  if (!authStore.isAuthenticated) {
+    authStore.restoreAuth()
+  }
+
+  if (!authStore.systemStatusChecked) {
+    try {
+      await authStore.checkSystemStatus()
+    } catch {
+      // Keep default isAuthRequired = true on network error so protected pages remain guarded
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    const pageTitle = to.meta?.title as string | undefined
+    document.title = pageTitle ? `${pageTitle} · Notify` : 'Notify · 多渠道通知路由中枢'
+  }
+
   if (to.path === '/login') {
-    // 如果已经登录，重定向到主页
-    if (authStore.isAuthenticated) {
-      next('/')
+    if (!authStore.isAuthRequired || authStore.isAuthenticated) {
+      next('/dashboard')
     } else {
       next()
     }
     return
   }
 
-  // 检查是否需要认证
-  if (to.meta.requiresAuth) {
-    // 如果未登录，重定向到登录页
-    if (!authStore.isAuthenticated) {
-      // 尝试从localStorage恢复认证状态
-      authStore.restoreAuth()
-
-      // 如果仍未认证，重定向到登录页
-      if (!authStore.isAuthenticated) {
-        next('/login')
-        return
-      }
-    }
+  if (to.meta.requiresAuth && authStore.isAuthRequired && !authStore.isAuthenticated) {
+    next('/login')
+    return
   }
 
   next()
