@@ -33,3 +33,5 @@ __debug*
 dev-dist
 
 *.so
+
+config-test
