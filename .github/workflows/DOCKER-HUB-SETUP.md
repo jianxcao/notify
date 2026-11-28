@@ -1,90 +1,54 @@
-# Docker Hub 配置指南
+# Docker Hub 与 GitHub Release 发布指南
 
 ## 📋 概述
 
-此 GitHub Action 已配置为仅推送到 Docker Hub，不再使用 GitHub Container Registry。
+[build-docker.yml](build-docker.yml)（**Release & Docker Hub**）负责在打版本 Tag 或手动触发时，依次完成：
 
-## ⚙️ 必需配置
+1. **发布前门禁校验**（Go `vet` + `-race` 单元测试、前端 `vue-tsc` + `eslint` + `vite build`）
+2. **多架构 Docker 镜像构建与推送**（`linux/amd64` + `linux/arm64` 推送至 Docker Hub）
+3. **自动创建 / 更新 GitHub Release**（自动生成 Changelog，并附带 Docker 拉取命令与镜像 Digest）
 
-在使用此 Action 之前，您必须在 GitHub 仓库中配置以下 Secrets：
+## ⚙️ 必需 Secrets 配置
 
-### 1. 创建 Docker Hub 访问令牌
+在仓库 **Settings → Secrets and variables → Actions** 中添加以下 Secrets：
 
-1. 登录到 [Docker Hub](https://hub.docker.com/)
-2. 点击右上角头像 → **Account Settings**
-3. 选择 **Security** 标签
-4. 点击 **New Access Token**
-5. 填写令牌名称（如 `github-actions`）
-6. 选择权限：**Read, Write, Delete**
-7. 点击 **Generate** 并复制生成的令牌
+| Secret 名称 | 说明 |
+| --- | --- |
+| `DOCKERHUB_USERNAME` | Docker Hub 用户名（决定镜像仓库 `<username>/notify`） |
+| `DOCKERHUB_TOKEN` | Docker Hub Access Token（建议具备 Read & Write 权限） |
 
-### 2. 在 GitHub 仓库中添加 Secrets
+> `GITHUB_TOKEN` 由 GitHub Actions 自动注入，无需手动配置（工作流已声明 `contents: write` 权限用于发布 Release）。
 
-1. 进入您的 GitHub 仓库
-2. 点击 **Settings** → **Secrets and variables** → **Actions**
-3. 点击 **New repository secret** 添加以下 Secrets：
+## 🚀 发布方式
 
-| Secret 名称 | 值 | 说明 |
-|-------------|-----|------|
-| `DOCKERHUB_USERNAME` | 您的 Docker Hub 用户名 | 用于登录 Docker Hub |
-| `DOCKERHUB_TOKEN` | 上面生成的访问令牌 | 用于认证推送操作 |
+### 方式一：推送 Git Tag 自动发布（推荐）
 
-## 🚀 使用方法
-
-配置完成后，您可以：
-
-### 发布新版本
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+# 正式版本（自动推送 v0.2.0 / 0.2.0 / 0.2 / latest 镜像 + 创建正式 GitHub Release）
+git tag v0.2.0
+git push origin v0.2.0
+
+# 预发布版本（自动标记 Pre-release，不覆盖 latest 标签）
+git tag v0.2.0-beta.1
+git push origin v0.2.0-beta.1
 ```
 
-### 拉取镜像
-```bash
-# 拉取特定版本
-docker pull 您的用户名/notify:v1.1.0
+### 方式二：GitHub Actions 页面手动触发（`workflow_dispatch`）
 
-# 拉取最新版本
-docker pull 您的用户名/notify:latest
-```
+进入仓库 **Actions → Release & Docker Hub → Run workflow**，可自由组合以下参数：
 
-### 运行容器
-```bash
-docker run -d \
-  --name notify-app \
-  -p 8088:8088 \
-  -v ./config:/config \
-  -e TZ=Asia/Shanghai \
-  您的用户名/notify:latest
-```
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `version` | `""` | 版本号/标签（如 `v0.2.0`、`v0.2.0-rc.1`）；勾选 `create_release` 时必填，仅构建开发快照镜像可留空（默认 `dev-<sha>`） |
+| `push_docker` | `true` | 是否构建并推送 `linux/amd64` & `linux/arm64` 镜像到 Docker Hub |
+| `push_latest` | `true` | 是否同时更新 `latest` 标签（预发布版本与 `dev-*` 自动跳过） |
+| `create_release` | `true` | 是否自动打 Tag 并创建 / 更新 GitHub Release |
+| `prerelease` | `false` | 标记为 Pre-release（当 `version` 含 `-` 时自动为 `true`） |
+| `draft` | `false` | 创建为草稿 Release，便于发布前二次编辑说明 |
+| `skip_tests` | `false` | 跳过发布前测试门禁（仅紧急情况使用） |
 
-## 📦 镜像标签
+## 🏷️ 镜像标签规则
 
-推送到 Docker Hub 的镜像会包含以下标签：
-- `您的用户名/notify:v1.1.0` - 完整版本号
-- `您的用户名/notify:1.1.0` - 不带 v 前缀
-- `您的用户名/notify:1.1` - 主次版本号
-- `您的用户名/notify:1` - 主版本号
-- `您的用户名/notify:latest` - 最新版本
-
-## ⚠️ 注意事项
-
-1. **必须配置 Secrets**: 如果没有配置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，Action 将会失败
-2. **访问令牌权限**: 确保 Docker Hub 访问令牌有 `Read, Write, Delete` 权限
-3. **仓库名称**: 镜像名称将是 `您的用户名/notify`
-4. **多架构支持**: 自动构建 `linux/amd64` 和 `linux/arm64` 架构
-
-## 🔍 故障排除
-
-### Action 失败并提示缺少凭据
-- 检查是否已正确添加 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN` Secrets
-- 确认 Secret 名称拼写正确（区分大小写）
-
-### 推送失败
-- 检查 Docker Hub 访问令牌是否有效
-- 确认访问令牌有足够的权限
-- 检查 Docker Hub 用户名是否正确
-
-### 镜像名称错误
-- 确认 `DOCKERHUB_USERNAME` 是您的 Docker Hub 用户名
-- 检查 Docker Hub 上是否已有同名仓库
+- **正式版（如 `v0.2.0`）**：`<username>/notify:v0.2.0`、`0.2.0`、`0.2`、`latest`
+- **预发布版（如 `v0.2.0-rc.1`）**：`<username>/notify:v0.2.0-rc.1`、`0.2.0-rc.1`（不会覆盖 `latest`）
+- **手动开发快照（`version` 留空且关闭 `create_release`）**：`<username>/notify:dev-<7位SHA>`

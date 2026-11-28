@@ -1,45 +1,222 @@
-name: Docker Image
+name: Release & Docker Hub
 
 on:
   push:
     tags:
-      - "v*.*.*" # 触发条件：v1.1.0, v2.0.0 等格式的标签
-  workflow_dispatch: # 允许手动触发
+      - "v*.*.*" # 支持正式版 (v0.2.0) 与预发布版 (v0.2.0-beta.1 / v0.2.0-rc.1)
+  workflow_dispatch:
     inputs:
-      tag:
-        description: "Docker 镜像标签"
+      version:
+        description: "发布版本号 / 镜像标签（如 v0.2.0、v0.2.0-rc.1；发布 Release 时必填，仅构建镜像可留空）"
         required: false
-        default: "latest"
+        default: ""
         type: string
-      push_to_registry:
-        description: "是否推送到镜像注册表"
+      push_docker:
+        description: "构建并推送多架构镜像到 Docker Hub"
         required: false
         default: true
         type: boolean
+      push_latest:
+        description: "同时更新 Docker Hub 的 latest 标签（预发布版本自动跳过）"
+        required: false
+        default: true
+        type: boolean
+      create_release:
+        description: "同时创建/更新 GitHub Release（需填写 version，自动打 Tag 并生成变更日志）"
+        required: false
+        default: true
+        type: boolean
+      prerelease:
+        description: "标记为 Pre-release（版本号含 - 时自动启用）"
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: "将 GitHub Release 创建为草稿（Draft）"
+        required: false
+        default: false
+        type: boolean
+      skip_tests:
+        description: "跳过发布前测试门禁（仅紧急发布时使用）"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.version || 'auto' }}
+  cancel-in-progress: false
 
 env:
   REGISTRY_DOCKERHUB: docker.io
   IMAGE_NAME: notify
 
 jobs:
-  build-and-push:
+  prepare:
+    name: 解析发布参数
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      clean_version: ${{ steps.meta.outputs.clean_version }}
+      major_minor: ${{ steps.meta.outputs.major_minor }}
+      is_semver: ${{ steps.meta.outputs.is_semver }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      is_draft: ${{ steps.meta.outputs.is_draft }}
+      push_docker: ${{ steps.meta.outputs.push_docker }}
+      push_latest: ${{ steps.meta.outputs.push_latest }}
+      create_release: ${{ steps.meta.outputs.create_release }}
+      skip_tests: ${{ steps.meta.outputs.skip_tests }}
+      build_date: ${{ steps.meta.outputs.build_date }}
+    steps:
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          SHORT_SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUSH_DOCKER: ${{ inputs.push_docker }}
+          INPUT_PUSH_LATEST: ${{ inputs.push_latest }}
+          INPUT_CREATE_RELEASE: ${{ inputs.create_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_SKIP_TESTS: ${{ inputs.skip_tests }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            VERSION="$REF_NAME"
+            PUSH_DOCKER="true"
+            CREATE_RELEASE="true"
+            PRERELEASE="false"
+            DRAFT="false"
+            SKIP_TESTS="false"
+            PUSH_LATEST="true"
+          else
+            VERSION="$(echo "$INPUT_VERSION" | xargs)"
+            PUSH_DOCKER="${INPUT_PUSH_DOCKER:-true}"
+            CREATE_RELEASE="${INPUT_CREATE_RELEASE:-true}"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
+            DRAFT="${INPUT_DRAFT:-false}"
+            SKIP_TESTS="${INPUT_SKIP_TESTS:-false}"
+            PUSH_LATEST="${INPUT_PUSH_LATEST:-true}"
+
+            if [ -z "$VERSION" ]; then
+              if [ "$CREATE_RELEASE" = "true" ]; then
+                echo "❌ 错误：手动发布 GitHub Release 时必须填写 version（例如 v0.2.0）"
+                exit 1
+              fi
+              VERSION="dev-${SHORT_SHA:0:7}"
+            fi
+          fi
+
+          # 校验标签格式，防止非法字符
+          if ! [[ "$VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+            echo "❌ 错误：版本号/标签格式不合法：$VERSION"
+            exit 1
+          fi
+
+          # 判断是否预发布版本（含 - 如 v0.2.0-beta.1 / v0.2.0-rc.1）
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+
+          # 预发布或 dev- 快照版本不覆盖 latest
+          if [ "$PRERELEASE" = "true" ] || [[ "$VERSION" == dev-* ]]; then
+            PUSH_LATEST="false"
+          fi
+
+          # 判断是否符合 SemVer (vX.Y.Z 或 X.Y.Z)
+          CLEAN_VERSION="${VERSION#v}"
+          IS_SEMVER="false"
+          MAJOR_MINOR=""
+          if [[ "$CLEAN_VERSION" =~ ^([0-9]+\.[0-9]+)\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+            IS_SEMVER="true"
+            MAJOR_MINOR="${BASH_REMATCH[1]}"
+          fi
+
+          {
+            echo "version=$VERSION"
+            echo "clean_version=$CLEAN_VERSION"
+            echo "major_minor=$MAJOR_MINOR"
+            echo "is_semver=$IS_SEMVER"
+            echo "is_prerelease=$PRERELEASE"
+            echo "is_draft=$DRAFT"
+            echo "push_docker=$PUSH_DOCKER"
+            echo "push_latest=$PUSH_LATEST"
+            echo "create_release=$CREATE_RELEASE"
+            echo "skip_tests=$SKIP_TESTS"
+            echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "✅ 发布参数解析完成："
+          echo "  version=$VERSION (clean=$CLEAN_VERSION, semver=$IS_SEMVER)"
+          echo "  push_docker=$PUSH_DOCKER, push_latest=$PUSH_LATEST"
+          echo "  create_release=$CREATE_RELEASE, prerelease=$PRERELEASE, draft=$DRAFT"
+
+  test:
+    name: 发布前测试与构建门禁
+    needs: prepare
+    if: needs.prepare.outputs.skip_tests != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Backend vet & race tests
+        working-directory: backend
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      - name: Frontend check, lint & build
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm lint
+          pnpm build
+
+  docker:
+    name: 构建并推送多架构 Docker 镜像
+    needs: [prepare, test]
+    if: always() && needs.prepare.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && needs.prepare.outputs.push_docker == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
+    outputs:
+      digest: ${{ steps.build_push.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Check Docker Hub credentials
+        id: check_creds
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          if [ -z "${{ secrets.DOCKERHUB_USERNAME }}" ] || [ -z "${{ secrets.DOCKERHUB_TOKEN }}" ]; then
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
             echo "❌ 错误: 缺少 Docker Hub 凭据"
-            echo "请在仓库设置中添加以下 Secrets:"
-            echo "- DOCKERHUB_USERNAME: 您的 Docker Hub 用户名"
-            echo "- DOCKERHUB_TOKEN: 您的 Docker Hub 访问令牌"
+            echo "请在仓库 Settings -> Secrets and variables -> Actions 中添加:"
+            echo "- DOCKERHUB_USERNAME"
+            echo "- DOCKERHUB_TOKEN"
             exit 1
           fi
+          echo "image_repo=${DOCKERHUB_USERNAME}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
           echo "✅ Docker Hub 凭据检查通过"
 
       - name: Set up QEMU
@@ -52,93 +229,166 @@ jobs:
         with:
           install: true
 
-      - name: Extract version from tag
-        id: extract_version
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            # 从 git tag 提取版本号 (v1.1.0 -> 1.1.0)
-            VERSION=${GITHUB_REF#refs/tags/v}
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "tag=v$VERSION" >> $GITHUB_OUTPUT
-            echo "is_release=true" >> $GITHUB_OUTPUT
-          else
-            # 手动触发
-            VERSION="${{ github.event.inputs.tag }}"
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "tag=$VERSION" >> $GITHUB_OUTPUT
-            echo "is_release=false" >> $GITHUB_OUTPUT
-          fi
-          echo "提取的版本号: $VERSION"
-
-      #   - name: Login to GitHub Container Registry
-      #     if: github.event_name != 'pull_request'
-      #     uses: docker/login-action@v3
-      #     with:
-      #       registry: ${{ env.REGISTRY_GHCR }}
-      #       username: ${{ github.actor }}
-      #       password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Login to Docker Hub
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY_DOCKERHUB }}
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Extract metadata
+      - name: Compute Docker image tags
+        id: build_tags
+        env:
+          IMAGE_REPO: ${{ steps.check_creds.outputs.image_repo }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CLEAN_VERSION: ${{ needs.prepare.outputs.clean_version }}
+          MAJOR_MINOR: ${{ needs.prepare.outputs.major_minor }}
+          IS_SEMVER: ${{ needs.prepare.outputs.is_semver }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          PUSH_LATEST: ${{ needs.prepare.outputs.push_latest }}
+        run: |
+          set -euo pipefail
+          TAGS=("${REGISTRY_DOCKERHUB}/${IMAGE_REPO}:${VERSION}")
+
+          if [ "$CLEAN_VERSION" != "$VERSION" ]; then
+            TAGS+=("${REGISTRY_DOCKERHUB}/${IMAGE_REPO}:${CLEAN_VERSION}")
+          fi
+
+          if [ "$IS_SEMVER" = "true" ] && [ "$IS_PRERELEASE" != "true" ] && [ -n "$MAJOR_MINOR" ]; then
+            TAGS+=("${REGISTRY_DOCKERHUB}/${IMAGE_REPO}:${MAJOR_MINOR}")
+          fi
+
+          if [ "$PUSH_LATEST" = "true" ]; then
+            TAGS+=("${REGISTRY_DOCKERHUB}/${IMAGE_REPO}:latest")
+          fi
+
+          {
+            echo "tags<<EOF"
+            printf '%s\n' "${TAGS[@]}" | awk '!seen[$0]++'
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "🏷️ 将推送的 Docker 镜像标签："
+          printf '  - %s\n' "${TAGS[@]}" | awk '!seen[$0]++'
+
+      - name: Extract OCI labels
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: |
-            ${{ env.REGISTRY_DOCKERHUB }}/${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ steps.extract_version.outputs.tag }}
+          images: ${{ env.REGISTRY_DOCKERHUB }}/${{ steps.check_creds.outputs.image_repo }}
+          tags: type=raw,value=${{ needs.prepare.outputs.version }}
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        id: build_push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' && (github.event.inputs.push_to_registry != 'false') }}
-          tags: ${{ steps.meta.outputs.tags }}
+          push: true
+          tags: ${{ steps.build_tags.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            VERSION=${{ steps.extract_version.outputs.version }}
-            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            VERSION=${{ needs.prepare.outputs.version }}
+            BUILD_DATE=${{ needs.prepare.outputs.build_date }}
             VCS_REF=${{ github.sha }}
 
-      - name: Generate build summary
+      - name: Write Docker build summary
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IMAGE_REPO: ${{ steps.check_creds.outputs.image_repo }}
+          TAGS_TEXT: ${{ steps.build_tags.outputs.tags }}
+          DIGEST: ${{ steps.build_push.outputs.digest }}
         run: |
-          echo "## 🐳 Docker 镜像构建完成" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📋 构建信息" >> $GITHUB_STEP_SUMMARY
-          echo "- **版本**: ${{ steps.extract_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **标签**: ${{ steps.extract_version.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **架构**: linux/amd64, linux/arm64" >> $GITHUB_STEP_SUMMARY
-          echo "- **触发方式**: ${{ github.event_name }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **提交**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **推送目标**: Docker Hub" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 🏷️ 镜像标签" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "### 🚀 使用方法" >> $GITHUB_STEP_SUMMARY
-            echo '```bash' >> $GITHUB_STEP_SUMMARY
-            echo "# 从 Docker Hub 拉取镜像" >> $GITHUB_STEP_SUMMARY
-            echo "docker pull ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ steps.extract_version.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "# 或者使用 latest 标签" >> $GITHUB_STEP_SUMMARY
-            echo "docker pull ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-          fi
+          {
+            echo "## 🐳 Docker 镜像已推送至 Docker Hub"
+            echo ""
+            echo "- **版本**: \`${VERSION}\`"
+            echo "- **平台架构**: \`linux/amd64\`, \`linux/arm64\`"
+            echo "- **Digest**: \`${DIGEST}\`"
+            echo ""
+            echo "### 🏷️ 镜像标签"
+            echo '```'
+            echo "$TAGS_TEXT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: 发布 GitHub Release
+    needs: [prepare, test, docker]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      (needs.docker.result == 'success' || needs.docker.result == 'skipped') &&
+      needs.prepare.outputs.create_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PUSH_DOCKER: ${{ needs.prepare.outputs.push_docker }}
+          PUSH_LATEST: ${{ needs.prepare.outputs.push_latest }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
+        run: |
+          IMAGE_OWNER="${DOCKERHUB_USERNAME:-${GITHUB_REPOSITORY_OWNER}}"
+          IMAGE_REPO="${IMAGE_OWNER}/${IMAGE_NAME}"
+          {
+            echo "## 🚀 Notify ${VERSION}"
+            echo ""
+            if [ "$PUSH_DOCKER" = "true" ] && [ -n "$IMAGE_REPO" ]; then
+              echo "### 🐳 Docker 镜像（支持 \`linux/amd64\` & \`linux/arm64\`）"
+              echo ""
+              echo '```bash'
+              echo "docker pull ${IMAGE_REPO}:${VERSION}"
+              if [ "$PUSH_LATEST" = "true" ]; then
+                echo "docker pull ${IMAGE_REPO}:latest"
+              fi
+              echo '```'
+              echo ""
+              echo "- **镜像仓库**: https://hub.docker.com/r/${IMAGE_REPO}"
+              if [ -n "$DIGEST" ]; then
+                echo "- **Digest**: \`${DIGEST}\`"
+              fi
+              echo ""
+            fi
+            echo "### 📝 更新记录"
+          } > /tmp/release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: "Notify ${{ needs.prepare.outputs.version }}"
+          body_path: /tmp/release-notes.md
+          generate_release_notes: true
+          draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.is_prerelease != 'true' && needs.prepare.outputs.is_draft != 'true' }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write Release summary
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          IS_DRAFT: ${{ needs.prepare.outputs.is_draft }}
+        run: |
+          {
+            echo "## 🎉 GitHub Release 发布完成"
+            echo ""
+            echo "- **Tag / 版本**: \`${VERSION}\`"
+            echo "- **Pre-release**: \`${IS_PRERELEASE}\`"
+            echo "- **Draft**: \`${IS_DRAFT}\`"
+            echo "- **发布页**: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${VERSION}"
+          } >> "$GITHUB_STEP_SUMMARY"
