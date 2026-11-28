@@ -25,14 +25,14 @@
 > 将上面的模版 导入到 模版里面
 
 
-![通知应用列表](./img/importTpl.png)
+![模版导入](./img/template-import.png)
 
 
 ## 创建通知应用
 
 > **此处注意要选择刚才创建的pve的模版**
 
-![创建通知应用](./img/createApp.png)
+![创建通知应用](./img/app-edit.png)
 
 
 

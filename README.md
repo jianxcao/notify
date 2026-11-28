@@ -70,7 +70,7 @@
 
 实时展示事件接入层 → Notify 路由核心 → 多渠道触达拓扑、系统指标卡与应用快捷测试入口：
 
-![仪表盘 - Apple 液态玻璃深色](doc/img/dashboard.png)
+![仪表盘 - Apple 液态玻璃深色](doc/img/dashboard-dark.png)
 
 ![仪表盘 - Apple 液态玻璃浅色](doc/img/dashboard-light.png)
 
@@ -84,25 +84,25 @@
 
 可视化呈现每个应用的鉴权状态、插件/模板引擎与目标通知渠道，内置四协议接入文档与测试发送台：
 
-![通知应用列表](doc/img/notifyApp.png)
+![通知应用列表](doc/img/apps.png)
 
-![编辑通知应用](doc/img/editNotifyApp.png)
+![编辑通知应用](doc/img/app-edit.png)
 
 ### 通知渠道管理
 
 支持五大平台全彩品牌图标识别、应用绑定依赖提示与密钥脱敏保护：
 
-![通知渠道列表](doc/img/notify.png)
+![通知渠道列表](doc/img/notifiers.png)
 
-![编辑通知渠道](doc/img/editNotify.png)
+![编辑通知渠道](doc/img/notifier-edit.png)
 
 ### 消息模板分栏工作室
 
 左侧所有 Go 模板字段（标题、内容、链接、封面、目标）均支持自动增高与拖拽缩放，右侧实时模拟渲染效果并内置测试变量沙盒：
 
-![消息模板列表](doc/img/template.png)
+![消息模板列表](doc/img/templates.png)
 
-![消息模板分栏编辑器](doc/img/editTemplate.png)
+![消息模板分栏编辑器](doc/img/template-edit.png)
 
 ### 插件中心与内置 Emby 动态配置
 
