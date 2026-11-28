@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia'
 import http from '@/common/axiosConfig'
 import { ref } from 'vue'
-import { useToast } from 'vue-toast-notification'
+import { useToastNotify } from '@/store/ui'
 import { copyToClipboard } from '@/common/utils'
 
-const toast = useToast()
+const toast = useToastNotify()
 
 export interface IMessageTemplate {
   id: string
@@ -17,7 +17,6 @@ export interface IMessageTemplate {
 }
 
 export const useTemplatesStore = defineStore('templates', () => {
-  // 状态
   const templates = ref<Record<string, IMessageTemplate>>({})
   const loading = ref(false)
 
@@ -26,10 +25,10 @@ export const useTemplatesStore = defineStore('templates', () => {
     loading.value = true
     try {
       const response = await http.get('/admin/templates')
-      templates.value = response.data
+      templates.value = response.data || {}
     } catch (error: any) {
       console.error('获取模板列表失败:', error)
-      toast.error('获取模板列表失败')
+      toast.error(error?.response?.data?.msg || '获取模板列表失败')
       throw error
     } finally {
       loading.value = false
@@ -39,11 +38,11 @@ export const useTemplatesStore = defineStore('templates', () => {
   // 获取单个模板
   const getTemplate = async (templateId: string) => {
     try {
-      const response = await http.get(`/admin/templates/${templateId}`)
+      const response = await http.get(`/admin/templates/${encodeURIComponent(templateId)}`)
       return response.data
     } catch (error: any) {
       console.error('获取模板失败:', error)
-      toast.error('获取模板失败')
+      toast.error(error?.response?.data?.msg || '获取模板失败')
       throw error
     }
   }
@@ -51,23 +50,27 @@ export const useTemplatesStore = defineStore('templates', () => {
   // 创建模板
   const createTemplate = async (templateData: IMessageTemplate) => {
     loading.value = true
+    let bizFailed = false
     try {
       const response = await http.post('/admin/templates', templateData)
       if (response.code === 0) {
-        // 更新本地状态
         templates.value[templateData.id] = templateData
-
+        await fetchTemplates()
         toast.success(`模板 ${templateData.name} 创建成功`)
-      } else {
-        toast.error(response.msg || '创建模板失败')
+        return response.data
       }
-      return response.data
+      bizFailed = true
+      const errMsg = response.msg || '创建模板失败'
+      toast.error(errMsg)
+      throw new Error(errMsg)
     } catch (error: any) {
-      console.error('创建模板失败:', error)
-      if (error.response?.status === 409) {
-        toast.error('模板ID已存在')
-      } else {
-        toast.error('创建模板失败')
+      if (!bizFailed) {
+        console.error('创建模板失败:', error)
+        if (error.response?.status === 409) {
+          toast.error(error?.response?.data?.msg || '模板ID已存在')
+        } else {
+          toast.error(error?.response?.data?.msg || '创建模板失败')
+        }
       }
       throw error
     } finally {
@@ -78,24 +81,28 @@ export const useTemplatesStore = defineStore('templates', () => {
   // 更新模板
   const updateTemplate = async (templateId: string, templateData: IMessageTemplate) => {
     loading.value = true
+    let bizFailed = false
     try {
       const response = await http.request({
         method: 'PUT',
-        url: `/admin/templates/${templateId}`,
+        url: `/admin/templates/${encodeURIComponent(templateId)}`,
         data: templateData,
       })
       if (response.code === 0) {
-        // 更新本地状态
         templates.value[templateId] = templateData
-        fetchTemplates()
+        await fetchTemplates()
         toast.success(`模板 ${templateData.name} 更新成功`)
-      } else {
-        toast.error(response.msg || '更新模板失败')
+        return response.data
       }
-      return response.data
+      bizFailed = true
+      const errMsg = response.msg || '更新模板失败'
+      toast.error(errMsg)
+      throw new Error(errMsg)
     } catch (error: any) {
-      console.error('更新模板失败:', error)
-      toast.error('更新模板失败')
+      if (!bizFailed) {
+        console.error('更新模板失败:', error)
+        toast.error(error?.response?.data?.msg || '更新模板失败')
+      }
       throw error
     } finally {
       loading.value = false
@@ -105,19 +112,26 @@ export const useTemplatesStore = defineStore('templates', () => {
   // 删除模板
   const deleteTemplate = async (templateId: string) => {
     loading.value = true
+    let bizFailed = false
     try {
-      const response = await http.delete(`/admin/templates/${templateId}`)
+      const response = await http.delete(`/admin/templates/${encodeURIComponent(templateId)}`)
 
       if (response.code === 0) {
-        // 从本地状态中移除
         delete templates.value[templateId]
-        fetchTemplates()
+        await fetchTemplates()
         toast.success(`模板 ${templateId} 删除成功`)
-      } else {
-        toast.error(response.msg || '删除模板失败')
+        return response.data
       }
+      bizFailed = true
+      const errMsg = response.msg || '删除模板失败'
+      toast.error(errMsg)
+      throw new Error(errMsg)
     } catch (error: any) {
-      toast.error('删除模板失败')
+      if (!bizFailed) {
+        console.error('删除模板失败:', error)
+        toast.error(error?.response?.data?.msg || '删除模板失败')
+      }
+      throw error
     } finally {
       loading.value = false
     }
@@ -132,38 +146,90 @@ export const useTemplatesStore = defineStore('templates', () => {
     }))
   }
 
-  // 预览模板渲染结果
+  // 预览模板渲染结果（支持 {{.var}}、{{if .var}}...{{else}}...{{end}} 以及 upper / lower / trim 管道过滤器）
+  const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+  const applyFilter = (val: string, filterName: string): string => {
+    switch (filterName) {
+      case 'upper':
+        return val.toUpperCase()
+      case 'lower':
+        return val.toLowerCase()
+      case 'trim':
+        return val.trim()
+      default:
+        return val
+    }
+  }
+
   const previewTemplate = (templateContent: string, data: Record<string, any>) => {
+    if (!templateContent) {
+      return ''
+    }
     try {
-      // 简单的模板预览，将变量替换为示例数据
       let preview = templateContent
 
-      // 替换常见变量
       const variables: Record<string, any> = {
-        title: data.title || '示例标题',
-        content: data.content || '示例内容',
-        level: data.level || 'info',
-        message: data.message || '示例消息',
-        timestamp: new Date().toLocaleString('zh-CN'),
-        image: data.image || '',
-        url: data.url || '',
+        title: data.title ?? '示例标题',
+        content: data.content ?? '示例内容',
+        level: data.level ?? 'info',
+        message: data.message ?? '示例消息',
+        timestamp: data.timestamp ?? new Date().toLocaleString('zh-CN'),
+        image: data.image ?? '',
+        url: data.url ?? '',
         ...data,
       }
 
+      // 1. 先处理条件块 {{if .field}}...{{else}}...{{end}} 与 {{if .field}}...{{end}}
       Object.entries(variables).forEach(([key, value]) => {
-        // 替换 {{.Key}} 格式的变量
-        const regex = new RegExp(`{{\\s*\\.${key}\\s*}}`, 'g')
-        preview = preview.replace(regex, String(value))
+        const escapedKey = escapeRegExp(key)
+        const isTruthy = Boolean(value && String(value).trim() !== '')
+        const ifElseRegex = new RegExp(
+          `\\{\\{\\s*if\\s+\\.${escapedKey}\\s*\\}\\}([\\s\\S]*?)\\{\\{\\s*else\\s*\\}\\}([\\s\\S]*?)\\{\\{\\s*end\\s*\\}\\}`,
+          'g'
+        )
+        preview = preview.replace(ifElseRegex, (_, truthyBranch, falsyBranch) =>
+          isTruthy ? truthyBranch : falsyBranch
+        )
 
-        // 替换带条件的变量 {{if .Key}}content{{end}}
-        const ifRegex = new RegExp(`{{\\s*if\\s+\\.${key}\\s*}}([^{]*){{\\s*end\\s*}}`, 'g')
-        preview = preview.replace(ifRegex, value ? '$1' : '')
+        const ifRegex = new RegExp(
+          `\\{\\{\\s*if\\s+\\.${escapedKey}\\s*\\}\\}([\\s\\S]*?)\\{\\{\\s*end\\s*\\}\\}`,
+          'g'
+        )
+        preview = preview.replace(ifRegex, (_, truthyBranch) => (isTruthy ? truthyBranch : ''))
       })
 
-      // 处理 upper 过滤器
-      preview = preview.replace(/{{\\s*\\.(\w+)\\s*\|\\s*upper\\s*}}/g, (match, key) => {
-        const value = variables[key]
-        return value ? String(value).toUpperCase() : match
+      // 清理未匹配的未知变量 if 块
+      preview = preview.replace(
+        /\{\{\s*if\s+\.(\w+)\s*\}\}([\s\S]*?)\{\{\s*else\s*\}\}([\s\S]*?)\{\{\s*end\s*\}\}/g,
+        '$3'
+      )
+      preview = preview.replace(/\{\{\s*if\s+\.(\w+)\s*\}\}([\s\S]*?)\{\{\s*end\s*\}\}/g, '')
+
+      // 2. 处理带管道过滤器的表达式 {{ .key | filter1 | filter2 }}
+      preview = preview.replace(
+        /\{\{\s*\.([a-zA-Z0-9_]+)((?:\s*\|\s*[a-zA-Z0-9_]+)+)\s*\}\}/g,
+        (match, key, pipePart: string) => {
+          if (!(key in variables)) {
+            return match
+          }
+          let result = String(variables[key] ?? '')
+          const filters = pipePart
+            .split('|')
+            .map((f) => f.trim())
+            .filter(Boolean)
+          for (const f of filters) {
+            result = applyFilter(result, f)
+          }
+          return result
+        }
+      )
+
+      // 3. 处理基础变量替换 {{ .key }}
+      Object.entries(variables).forEach(([key, value]) => {
+        const escapedKey = escapeRegExp(key)
+        const regex = new RegExp(`\\{\\{\\s*\\.${escapedKey}\\s*\\}\\}`, 'g')
+        preview = preview.replace(regex, String(value ?? ''))
       })
 
       return preview
@@ -184,7 +250,6 @@ export const useTemplatesStore = defineStore('templates', () => {
       }
 
       const jsonString = JSON.stringify(exportData, null, 2)
-
       const success = await copyToClipboard(jsonString)
 
       if (success) {
@@ -204,7 +269,6 @@ export const useTemplatesStore = defineStore('templates', () => {
     const randomStr = Math.random().toString(36).substring(2, 8)
     let newId = `${baseName}_${timestamp}_${randomStr}`
 
-    // 确保ID唯一
     let counter = 1
     const originalId = newId
     while (templates.value[newId]) {
@@ -231,14 +295,13 @@ export const useTemplatesStore = defineStore('templates', () => {
       for (const template of templatesToImport) {
         try {
           const exists = templates.value[template.id]
-          let templateToImport = { ...template }
+          const templateToImport = { ...template }
 
           if (exists) {
             if (overwrite) {
               await updateTemplate(template.id, templateToImport)
               successCount++
             } else if (generateNewIds) {
-              // 生成新的随机ID
               const newId = generateRandomId(template.id.replace(/[^a-zA-Z0-9_-]/g, ''))
               templateToImport.id = newId
               await createTemplate(templateToImport)
@@ -258,7 +321,6 @@ export const useTemplatesStore = defineStore('templates', () => {
         }
       }
 
-      // 显示导入结果
       if (successCount > 0) {
         let message = `成功导入 ${successCount} 个模板`
         if (renamedCount > 0) {
@@ -287,11 +349,8 @@ export const useTemplatesStore = defineStore('templates', () => {
   }
 
   return {
-    // 状态
     templates,
     loading,
-
-    // 方法
     fetchTemplates,
     getTemplate,
     createTemplate,
@@ -299,8 +358,6 @@ export const useTemplatesStore = defineStore('templates', () => {
     deleteTemplate,
     getTemplateOptions,
     previewTemplate,
-
-    // 导入导出方法
     shareTemplateToClipboard,
     importTemplates,
   }

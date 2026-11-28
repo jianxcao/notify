@@ -1,89 +1,221 @@
 <template>
-  <div>
-    <!-- 飞书应用配置 -->
-    <v-text-field v-model="config.app_id" label="应用 ID *" hint="飞书应用的 App ID" persistent-hint :rules="[rules.required]"
-      class="mb-4" @input="handleConfigChange"></v-text-field>
+  <div class="channel-config-fields">
+    <div class="two-col-fields">
+      <UiInput
+        v-model="config.app_id"
+        label="飞书应用 App ID (app_id)"
+        placeholder="例如: cli_a1b2c3d4e5f6g7h8"
+        monospace
+        required
+        :error="errors.app_id"
+        @update:model-value="onFieldChange('app_id')"
+      />
 
-    <v-text-field v-model="config.app_secret" label="应用密钥 *" hint="飞书应用的 App Secret" persistent-hint
-      :rules="[rules.required]" class="mb-4" @input="handleConfigChange"></v-text-field>
+      <UiInput
+        v-model="config.app_secret"
+        type="password"
+        label="飞书应用密钥 (app_secret)"
+        placeholder="请输入飞书自建应用 App Secret"
+        :hint="
+          isSecretMasked
+            ? '已保存密钥，保持 *** 不变将保留原密钥'
+            : '在飞书开放平台「凭证与基础信息」中获取'
+        "
+        monospace
+        required
+        :error="errors.app_secret"
+        @update:model-value="onFieldChange('app_secret')"
+      />
+    </div>
 
-    <v-text-field v-model="config.targets" label="目标用户" hint="接收者ID，支持多种类型，多个用逗号分隔（可选）" persistent-hint class="mb-4"
-      @input="handleConfigChange"></v-text-field>
+    <div class="two-col-fields">
+      <UiInput
+        v-model="config.targets"
+        label="默认接收目标 (targets)"
+        placeholder="可选，ou_ / oc_ / 邮箱 / user_id"
+        hint="自动识别 open_id(ou_)、群聊(oc_)、union_id(on_) 与邮箱，多个用逗号分隔"
+        clearable
+        @update:model-value="emitChange"
+      />
 
-    <v-text-field v-model="config.proxy" label="代理服务器" hint="可选，格式: http://proxy.example.com:8080" persistent-hint
-      class="mb-4" @input="handleConfigChange"></v-text-field>
+      <UiInput
+        v-model="config.proxy"
+        label="代理服务器 (proxy)"
+        placeholder="可选，例如: http://proxy.example.com:8080"
+        hint="可选，HTTP/HTTPS 代理服务器地址"
+        clearable
+        :error="errors.proxy"
+        @update:model-value="onFieldChange('proxy')"
+      />
+    </div>
 
-    <v-alert type="info" variant="tonal" class="mb-4">
-      <div class="text-body-2">
-        <strong>配置说明：</strong><br><br>
-        <strong>1. 创建飞书应用</strong><br>
-        • 访问飞书开放平台：<a href="https://open.feishu.cn/" target="_blank">https://open.feishu.cn/</a><br>
-        • 创建企业自建应用，获取 <strong>App ID</strong> 和 <strong>App Secret</strong><br>
-        • 配置应用权限：im:message（发送消息权限）<br>
-        • 发布应用并获得管理员同意<br><br>
-
-        <strong>2. 配置接收者</strong><br>
-        目标用户支持多种ID格式（系统会自动识别类型）：<br>
-        • <strong>open_id</strong>: 以 "ou_" 开头（如：ou_7d8a6e6...）- 用户在应用中的身份<br>
-        • <strong>union_id</strong>: 以 "on_" 开头（如：on_94648c...）- 用户在开发商下的统一身份<br>
-        • <strong>user_id</strong>: 用户ID（如：4d7a3c6g）- 用户在租户内的身份<br>
-        • <strong>chat_id</strong>: 以 "oc_" 开头（如：oc_234jkl...）- 群组ID<br>
-        • <strong>email</strong>: 用户邮箱地址（如：user@example.com）<br>
-        <strong><a
-            href="https://open.feishu.cn/document/faq/trouble-shooting/how-to-obtain-openid">获取openid</a></strong>
-        <br>
-        <strong><a
-            href="https://open.feishu.cn/document/server-docs/group/chat/chat-id-description">获取chat_id</a></strong>
-        <br><br>
-        <strong>3. 测试发送</strong><br>
-        配置完成后可通过API测试接口发送测试消息验证配置是否正确。
+    <div class="guide-callout">
+      <div class="guide-title">
+        <UiIcon name="info" :size="15" class="guide-icon" />
+        <span>飞书企业自建应用配置指引</span>
       </div>
-    </v-alert>
+      <ol class="guide-steps">
+        <li>登录飞书开放平台（open.feishu.cn）创建企业自建应用，复制 <strong>App ID</strong> 与 <strong>App Secret</strong>。</li>
+        <li>在「权限管理」中开通 <code>im:message</code>（以应用身份发消息与上传图片）权限并发布应用版本。</li>
+        <li>接收目标支持群聊 <code>oc_xxx</code>、用户 <code>ou_xxx</code> 或企业邮箱，若推送至群聊请先将应用机器人拉入该群。</li>
+      </ol>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { UiIcon, UiInput } from '@/components/ui'
+import { isValidUrl } from '@/common/utils'
 import type { FeishuConfig } from '@/common/types'
 
 interface Props {
   modelValue: Partial<FeishuConfig>
+  isEditing?: boolean
 }
 
 interface Emits {
   (e: 'update:modelValue', value: Partial<FeishuConfig>): void
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  isEditing: false,
+})
+
 const emit = defineEmits<Emits>()
 
-// 内部配置状态
 const config = ref<Partial<FeishuConfig>>({
   app_id: '',
   app_secret: '',
-  proxy: '',
   targets: '',
-  ...props.modelValue
+  proxy: '',
+  ...props.modelValue,
 })
 
-// 验证规则
-const rules = {
-  required: (value: any) => !!value || '此字段为必填项'
+const errors = reactive({
+  app_id: '',
+  app_secret: '',
+  proxy: '',
+})
+
+const isSecretMasked = computed(() => config.value.app_secret === '***')
+
+const resetValidation = () => {
+  errors.app_id = ''
+  errors.app_secret = ''
+  errors.proxy = ''
 }
 
-// 监听 props 变化
-watch(() => props.modelValue, (newValue) => {
-  config.value = {
-    app_id: '',
-    app_secret: '',
-    proxy: '',
-    targets: '',
-    ...newValue
+watch(
+  () => props.modelValue,
+  (nextVal) => {
+    config.value = {
+      app_id: '',
+      app_secret: '',
+      targets: '',
+      proxy: '',
+      ...nextVal,
+    }
+  },
+  { deep: true }
+)
+
+const emitChange = () => {
+  emit('update:modelValue', {
+    app_id: (config.value.app_id || '').trim(),
+    app_secret: (config.value.app_secret || '').trim(),
+    targets: (config.value.targets || '').trim(),
+    proxy: (config.value.proxy || '').trim(),
+  })
+}
+
+const onFieldChange = (field: keyof typeof errors) => {
+  errors[field] = ''
+  emitChange()
+}
+
+const validate = (): boolean => {
+  resetValidation()
+  let valid = true
+
+  if (!(config.value.app_id || '').trim()) {
+    errors.app_id = '请输入飞书应用 App ID'
+    valid = false
   }
-}, { deep: true })
+  if (!(config.value.app_secret || '').trim()) {
+    errors.app_secret = '请输入飞书应用密钥 App Secret'
+    valid = false
+  }
+  const proxyVal = (config.value.proxy || '').trim()
+  if (proxyVal && !isValidUrl(proxyVal)) {
+    errors.proxy = '请输入有效的代理服务器 URL'
+    valid = false
+  }
 
-// 配置变化处理
-const handleConfigChange = () => {
-  emit('update:modelValue', { ...config.value })
+  if (valid) {
+    emitChange()
+  }
+  return valid
 }
+
+defineExpose({
+  validate,
+  resetValidation,
+})
 </script>
+
+<style scoped>
+.channel-config-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.two-col-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.guide-callout {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.guide-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.guide-icon {
+  color: var(--accent-primary);
+}
+
+.guide-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.5;
+}
+
+.guide-steps code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .two-col-fields {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

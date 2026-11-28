@@ -1,0 +1,315 @@
+/* ==========================================================================
+   Notify 6-Theme Engine
+   1. liquid-glass-light  (Apple 液态玻璃 · 浅色)
+   2. liquid-glass-dark   (Apple 液态玻璃 · 深色)
+   3. daylight-studio     (极简昼白 · 浅色)
+   4. warm-sand           (暖砂纸感 · 浅色)
+   5. carbon-pro          (碳黑工程 · 深色)
+   6. oled-midnight       (OLED 纯黑 · 深色)
+   All themes strictly pass WCAG AA (>= 4.5:1) and ban violet/purple hues.
+   ========================================================================== */
+
+/* 1. Apple Liquid Glass · Light (Default Light) */
+:root,
+html[data-theme='liquid-glass-light'] {
+  color-scheme: light;
+
+  --bg-canvas: #eaf2fa;
+  --bg-surface: rgba(255, 255, 255, 0.72);
+  --bg-elevated: rgba(255, 255, 255, 0.88);
+  --bg-subtle: rgba(226, 236, 247, 0.62);
+  --bg-input: rgba(255, 255, 255, 0.82);
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-active: rgba(0, 113, 227, 0.1);
+  --bg-overlay: rgba(15, 23, 42, 0.36);
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --text-inverse: #ffffff;
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-default: rgba(15, 23, 42, 0.13);
+  --border-strong: rgba(15, 23, 42, 0.22);
+  --border-focus: #0071e3;
+
+  --accent-primary: #0071e3;
+  --accent-primary-hover: #005bb5;
+  --accent-primary-soft: rgba(0, 113, 227, 0.12);
+  --accent-on-primary: #ffffff;
+  --accent-secondary: #0d9488;
+  --accent-secondary-soft: rgba(13, 148, 136, 0.12);
+
+  --color-success: #047857;
+  --color-success-soft: rgba(4, 120, 87, 0.12);
+  --color-warning: #b45309;
+  --color-warning-soft: rgba(180, 83, 9, 0.12);
+  --color-danger: #dc2626;
+  --color-danger-soft: rgba(220, 38, 38, 0.11);
+  --color-info: #0369a1;
+  --color-info-soft: rgba(3, 105, 161, 0.12);
+
+  --glass-blur: blur(28px) saturate(185%);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-specular:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 1px 0 0 rgba(255, 255, 255, 0.45);
+  --glass-shadow:
+    0 10px 30px -8px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 8px 24px -6px rgba(15, 23, 42, 0.09);
+  --shadow-lg: 0 18px 42px -10px rgba(15, 23, 42, 0.14);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+}
+
+/* 2. Apple Liquid Glass · Dark (Default Dark) */
+html[data-theme='liquid-glass-dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #060b14;
+  --bg-surface: rgba(15, 23, 38, 0.58);
+  --bg-elevated: rgba(18, 28, 46, 0.84);
+  --bg-subtle: rgba(30, 41, 59, 0.52);
+  --bg-input: rgba(10, 16, 28, 0.72);
+  --bg-hover: rgba(241, 245, 249, 0.07);
+  --bg-active: rgba(56, 189, 248, 0.15);
+  --bg-overlay: rgba(2, 6, 14, 0.66);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-inverse: #060b14;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --border-focus: #38bdf8;
+
+  --accent-primary: #38bdf8;
+  --accent-primary-hover: #7dd3fc;
+  --accent-primary-soft: rgba(56, 189, 248, 0.16);
+  --accent-on-primary: #041322;
+  --accent-secondary: #34d399;
+  --accent-secondary-soft: rgba(52, 211, 153, 0.15);
+
+  --color-success: #34d399;
+  --color-success-soft: rgba(52, 211, 153, 0.16);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(251, 191, 36, 0.16);
+  --color-danger: #f87171;
+  --color-danger-soft: rgba(248, 113, 113, 0.16);
+  --color-info: #38bdf8;
+  --color-info-soft: rgba(56, 189, 248, 0.16);
+
+  --glass-blur: blur(32px) saturate(190%);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-specular:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 1px 0 0 rgba(255, 255, 255, 0.06);
+  --glass-shadow:
+    0 16px 40px -10px rgba(0, 0, 0, 0.55), 0 4px 12px -2px rgba(0, 0, 0, 0.35);
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 12px 28px -6px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 24px 54px -12px rgba(0, 0, 0, 0.65);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+}
+
+/* 3. Daylight Studio (极简昼白 · 浅色) */
+html[data-theme='daylight-studio'] {
+  color-scheme: light;
+
+  --bg-canvas: #f5f7fa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #edf1f7;
+  --bg-input: #ffffff;
+  --bg-hover: #f0f4f9;
+  --bg-active: rgba(0, 102, 204, 0.09);
+  --bg-overlay: rgba(15, 23, 42, 0.42);
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #526075;
+  --text-inverse: #ffffff;
+
+  --border-subtle: #e5eaf2;
+  --border-default: #d5dde8;
+  --border-strong: #b8c4d4;
+  --border-focus: #0066cc;
+
+  --accent-primary: #0066cc;
+  --accent-primary-hover: #0052a3;
+  --accent-primary-soft: rgba(0, 102, 204, 0.1);
+  --accent-on-primary: #ffffff;
+  --accent-secondary: #0284c7;
+  --accent-secondary-soft: rgba(2, 132, 199, 0.1);
+
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fef2f2;
+  --color-info: #0369a1;
+  --color-info-soft: #f0f9ff;
+
+  --glass-blur: none;
+  --glass-border: #e2e8f0;
+  --glass-specular: 0 0 0 transparent;
+  --glass-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 20px 44px -12px rgba(15, 23, 42, 0.16);
+  --scrollbar-thumb: #cbd5e1;
+}
+
+/* 4. Warm Sand (暖砂纸感 · 浅色) */
+html[data-theme='warm-sand'] {
+  color-scheme: light;
+
+  --bg-canvas: #faf7f2;
+  --bg-surface: #fffdf9;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #f2ece2;
+  --bg-input: #ffffff;
+  --bg-hover: #f4efe6;
+  --bg-active: rgba(15, 118, 110, 0.1);
+  --bg-overlay: rgba(28, 25, 23, 0.42);
+
+  --text-primary: #1c1917;
+  --text-secondary: #44403c;
+  --text-muted: #57534e;
+  --text-inverse: #fffdf9;
+
+  --border-subtle: #e8e0d4;
+  --border-default: #d8cec0;
+  --border-strong: #beb19f;
+  --border-focus: #0f766e;
+
+  --accent-primary: #0f766e;
+  --accent-primary-hover: #115e59;
+  --accent-primary-soft: rgba(15, 118, 110, 0.11);
+  --accent-on-primary: #ffffff;
+  --accent-secondary: #b45309;
+  --accent-secondary-soft: rgba(180, 83, 9, 0.11);
+
+  --color-success: #047857;
+  --color-success-soft: rgba(4, 120, 87, 0.11);
+  --color-warning: #b45309;
+  --color-warning-soft: rgba(180, 83, 9, 0.12);
+  --color-danger: #b91c1c;
+  --color-danger-soft: rgba(185, 28, 28, 0.1);
+  --color-info: #0f766e;
+  --color-info-soft: rgba(15, 118, 110, 0.11);
+
+  --glass-blur: none;
+  --glass-border: #e4dccf;
+  --glass-specular: 0 0 0 transparent;
+  --glass-shadow: 0 2px 6px rgba(28, 25, 23, 0.05);
+
+  --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.05);
+  --shadow-md: 0 8px 20px -6px rgba(28, 25, 23, 0.09);
+  --shadow-lg: 0 20px 42px -12px rgba(28, 25, 23, 0.16);
+  --scrollbar-thumb: #d6ccc2;
+}
+
+/* 5. Carbon Pro (碳黑工程 · 深色) */
+html[data-theme='carbon-pro'] {
+  color-scheme: dark;
+
+  --bg-canvas: #0b0e13;
+  --bg-surface: #131820;
+  --bg-elevated: #1a212c;
+  --bg-subtle: #171e28;
+  --bg-input: #0f141b;
+  --bg-hover: rgba(241, 245, 249, 0.05);
+  --bg-active: rgba(6, 182, 212, 0.14);
+  --bg-overlay: rgba(4, 6, 10, 0.72);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-inverse: #0b0e13;
+
+  --border-subtle: #1e2633;
+  --border-default: #283344;
+  --border-strong: #39485e;
+  --border-focus: #06b6d4;
+
+  --accent-primary: #06b6d4;
+  --accent-primary-hover: #22d3ee;
+  --accent-primary-soft: rgba(6, 182, 212, 0.14);
+  --accent-on-primary: #04161c;
+  --accent-secondary: #0ea5e9;
+  --accent-secondary-soft: rgba(14, 165, 233, 0.14);
+
+  --color-success: #34d399;
+  --color-success-soft: rgba(52, 211, 153, 0.14);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(251, 191, 36, 0.14);
+  --color-danger: #f87171;
+  --color-danger-soft: rgba(248, 113, 113, 0.15);
+  --color-info: #38bdf8;
+  --color-info-soft: rgba(56, 189, 248, 0.14);
+
+  --glass-blur: none;
+  --glass-border: #242f3f;
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 26px -6px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 24px 52px -12px rgba(0, 0, 0, 0.68);
+  --scrollbar-thumb: #2d3a4d;
+}
+
+/* 6. OLED Midnight (OLED 纯黑 · 深色) */
+html[data-theme='oled-midnight'] {
+  color-scheme: dark;
+
+  --bg-canvas: #000000;
+  --bg-surface: #0a0e14;
+  --bg-elevated: #111722;
+  --bg-subtle: #0e141d;
+  --bg-input: #06090e;
+  --bg-hover: rgba(248, 250, 252, 0.06);
+  --bg-active: rgba(16, 185, 129, 0.15);
+  --bg-overlay: rgba(0, 0, 0, 0.8);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-inverse: #000000;
+
+  --border-subtle: #17202c;
+  --border-default: #222f40;
+  --border-strong: #33465e;
+  --border-focus: #10b981;
+
+  --accent-primary: #10b981;
+  --accent-primary-hover: #34d399;
+  --accent-primary-soft: rgba(16, 185, 129, 0.15);
+  --accent-on-primary: #021810;
+  --accent-secondary: #38bdf8;
+  --accent-secondary-soft: rgba(56, 189, 248, 0.14);
+
+  --color-success: #34d399;
+  --color-success-soft: rgba(52, 211, 153, 0.15);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(251, 191, 36, 0.15);
+  --color-danger: #f87171;
+  --color-danger-soft: rgba(248, 113, 113, 0.16);
+  --color-info: #38bdf8;
+  --color-info-soft: rgba(56, 189, 248, 0.15);
+
+  --glass-blur: none;
+  --glass-border: #1e293b;
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --shadow-md: 0 12px 28px -6px rgba(0, 0, 0, 0.75);
+  --shadow-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.88);
+  --scrollbar-thumb: #243244;
+}

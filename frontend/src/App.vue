@@ -1,31 +1,21 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { useAuthStore } from '@/store/auth'
+import { useThemeStore } from '@/store/theme'
+import { useUiStore } from '@/store/ui'
+import { UiConfirmHost, UiToastHost } from '@/components/ui'
 
 const authStore = useAuthStore()
+useThemeStore()
+useUiStore()
 
-// 应用启动时恢复认证状态
 onMounted(() => {
   authStore.restoreAuth()
 })
 </script>
 
 <template>
-  <v-app class="app">
-    <router-view />
-  </v-app>
+  <RouterView />
+  <UiToastHost />
+  <UiConfirmHost />
 </template>
-
-<style lang="less" scoped>
-.app {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-</style>
-
-<style>
-html {
-  scrollbar-width: thin !important;
-  scrollbar-color: rgba(var(--v-theme-perfect-scrollbar-thumb), 1) transparent;
-}
-</style>

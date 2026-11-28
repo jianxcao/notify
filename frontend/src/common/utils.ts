@@ -24,7 +24,9 @@ export function formatTimestamp(timestamp: string | number | Date): string {
  * 格式化字节大小
  */
 export function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B'
+  if (bytes === 0) {
+    return '0 B'
+  }
 
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -52,7 +54,7 @@ export function deepClone<T>(obj: T): T {
   if (typeof obj === 'object') {
     const clonedObj = {} as T
     for (const key in obj) {
-      if (obj.hasOwnProperty(key)) {
+      if (Object.prototype.hasOwnProperty.call(obj, key)) {
         clonedObj[key] = deepClone(obj[key])
       }
     }
@@ -96,10 +98,19 @@ export function throttle<T extends (...args: any[]) => void>(
 }
 
 /**
- * 生成随机字符串
+ * 生成随机字符串（优先使用加密安全随机数）
  */
 export function generateRandomString(length: number = 8): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(length)
+    crypto.getRandomValues(bytes)
+    let result = ''
+    for (let i = 0; i < length; i++) {
+      result += chars.charAt(bytes[i] % chars.length)
+    }
+    return result
+  }
   let result = ''
   for (let i = 0; i < length; i++) {
     result += chars.charAt(Math.floor(Math.random() * chars.length))
@@ -132,33 +143,37 @@ export function isValidUrl(url: string): boolean {
  */
 export function getNotifierTypeName(type: string): string {
   const names: Record<string, string> = {
-    [NotifierTypeMap.wechatWorkAPPBot]: '企业微信',
+    [NotifierTypeMap.wechatWorkAPPBot]: '企业微信应用',
+    [NotifierTypeMap.wechatWorkWebhookBot]: '企业微信群机器人',
     [NotifierTypeMap.telegramAppBot]: 'Telegram',
     [NotifierTypeMap.dingTalkAppBot]: '钉钉',
+    [NotifierTypeMap.feishuAppBot]: '飞书',
   }
   return names[type] || type
 }
 
 /**
- * 获取通知服务图标
+ * 获取通知服务品牌图标名称（对应 UiIcon 内置全彩 SVG）
  */
 export function getNotifierIcon(type: string): string {
   const icons: Record<string, string> = {
-    [NotifierTypeMap.wechatWorkAPPBot]: 'mdi-wechat',
-    [NotifierTypeMap.telegramAppBot]: 'mdi-telegram',
-    [NotifierTypeMap.dingTalkAppBot]: 'mdi-message-processing',
+    [NotifierTypeMap.wechatWorkAPPBot]: 'brand-wechat',
+    [NotifierTypeMap.wechatWorkWebhookBot]: 'brand-wechat-webhook',
+    [NotifierTypeMap.telegramAppBot]: 'brand-telegram',
+    [NotifierTypeMap.dingTalkAppBot]: 'brand-dingtalk',
+    [NotifierTypeMap.feishuAppBot]: 'brand-feishu',
   }
-  return icons[type] || 'mdi-bell'
+  return icons[type] || 'notifiers'
 }
 
 /**
- * 获取通知级别颜色
+ * 获取通知级别颜色语义名
  */
 export function getNotificationLevelColor(level: string): string {
   const colors: Record<string, string> = {
-    info: 'primary',
+    info: 'info',
     warning: 'warning',
-    error: 'error',
+    error: 'danger',
     success: 'success',
   }
   return colors[level] || 'primary'
@@ -181,9 +196,15 @@ export function maskSensitiveInfo(value: string, visibleChars: number = 4): stri
  * 检查对象是否为空
  */
 export function isEmpty(obj: any): boolean {
-  if (obj == null) return true
-  if (Array.isArray(obj) || typeof obj === 'string') return obj.length === 0
-  if (typeof obj === 'object') return Object.keys(obj).length === 0
+  if (obj == null) {
+    return true
+  }
+  if (Array.isArray(obj) || typeof obj === 'string') {
+    return obj.length === 0
+  }
+  if (typeof obj === 'object') {
+    return Object.keys(obj).length === 0
+  }
   return false
 }
 
@@ -209,12 +230,21 @@ export function safeJsonParse<T>(json: string, defaultValue: T): T {
  * 格式化错误消息
  */
 export function formatErrorMessage(error: any): string {
-  if (typeof error === 'string') return error
-  // 适配新的BaseRes错误格式
-  if (error?.response?.data?.msg) return error.response.data.msg
-  if (error?.response?.data?.error) return error.response.data.error
-  if (error?.response?.data?.message) return error.response.data.message
-  if (error?.message) return error.message
+  if (typeof error === 'string') {
+    return error
+  }
+  if (error?.response?.data?.msg) {
+    return error.response.data.msg
+  }
+  if (error?.response?.data?.error) {
+    return error.response.data.error
+  }
+  if (error?.response?.data?.message) {
+    return error.response.data.message
+  }
+  if (error?.message) {
+    return error.message
+  }
   return '发生未知错误'
 }
 
@@ -224,11 +254,9 @@ export function formatErrorMessage(error: any): string {
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
-      // 现代浏览器的 Clipboard API
       await navigator.clipboard.writeText(text)
       return true
     } else {
-      // 降级方案：使用传统的 execCommand
       const textArea = document.createElement('textarea')
       textArea.value = text
       textArea.style.position = 'fixed'

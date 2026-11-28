@@ -8,8 +8,8 @@
     "check": "vue-tsc -b",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext .ts,.vue --fix",
-    "lint:fix": "eslint . --ext .ts,.vue --fix"
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
   },
   "dependencies": {
     "@iconify/vue": "^5.0.0",
@@ -49,10 +49,5 @@
     "vite-plugin-vuetify": "^2.1.1",
     "vite-svg-loader": "^5.1.0",
     "vue-tsc": "^2.2.12"
-  },
-  "pnpm": {
-    "overrides": {
-      "vite": "npm:rolldown-vite@latest"
-    }
   }
 }

@@ -1,31 +1,33 @@
 import { systemErrCode } from '@/constants/code'
 import { systemErrInfo } from '@/constants/msg'
 import { navigateTo } from '@/router'
+import { useAuthStore } from '@/store/auth'
 import axios from 'axios'
 import type { AxiosRequestConfig, CancelTokenSource } from 'axios'
-// format全局只有在应用初始化后才可以使用
-// import toast from './toast'
+
 export interface IResData<T = any> {
   code: number
   msg: string
   data: T
 }
+
 axios.defaults.baseURL = '/api/v1'
 type IAxiosRequestConfig = AxiosRequestConfig & {
-  lockUrl: Record<string, any>
-  lockKey: string
-  source: CancelTokenSource
+  lockUrl?: Record<string, any>
+  lockKey?: string
+  source?: CancelTokenSource
 }
 const CancelToken = axios.CancelToken
-axios.defaults.timeout = 300000
+axios.defaults.timeout = 60000
 window.axios = axios
 
-const lockUrl: Record<string, any> = {}
-window.lockUrl = {}
+const lockUrl: Record<string, Array<{ config: IAxiosRequestConfig; promise: Promise<any> }>> = {}
+window.lockUrl = lockUrl
+
 // 后到优先策略：取消前一个未完成的ajax请求，然后发送新的ajax请求
 const s1 = /^@.+/
 
-// 节约型策略：即共享类型，由同类型的第一个请求发送ajax，（在第一个ajax返回之前的）后续的同类型共享ajax返回结果
+// 节约型策略：由同类型的第一个请求发送ajax，后续同类型共享返回结果
 const s2 = /^!.+/
 
 const detailLockKey = (config: IAxiosRequestConfig, promise: Promise<any>) => {
@@ -35,34 +37,39 @@ const detailLockKey = (config: IAxiosRequestConfig, promise: Promise<any>) => {
   }
   lockUrl[lockKey] = lockUrl[lockKey] || []
   const cur = lockUrl[lockKey].slice(0)
-  // 取消前面的请求
+
   if (cur.length && s1.test(lockKey)) {
-    cur.forEach((one: { config: IAxiosRequestConfig; promise: Promise<any> }) => {
-      one.config.source.cancel()
+    cur.forEach((one) => {
+      one.config.source?.cancel()
     })
     lockUrl[lockKey] = []
   }
+
   if (cur.length && s2.test(lockKey)) {
-    const p = cur[0].promise
-    p.then(
-      () => {
-        lockUrl[lockKey] = []
-      },
-      () => {
-        lockUrl[lockKey] = []
-      }
-    )
-    config.source.cancel()
+    promise.catch(() => {})
+    config.source?.cancel()
     return cur[0].promise
   }
-  lockUrl[lockKey].push({
-    promise,
-    config,
+
+  const entry = { promise, config }
+  lockUrl[lockKey].push(entry)
+  promise.finally(() => {
+    const list = lockUrl[lockKey]
+    if (list) {
+      const idx = list.indexOf(entry)
+      if (idx >= 0) {
+        list.splice(idx, 1)
+      }
+      if (list.length === 0) {
+        delete lockUrl[lockKey]
+      }
+    }
   })
+
   return promise
 }
 
-let token = localStorage.getItem('token') || ''
+let token = ''
 
 export const setToken = (t: string) => {
   token = t
@@ -73,40 +80,56 @@ export const getToken = () => {
 
 axios.interceptors.request.clear()
 axios.interceptors.response.clear()
-// 添加时间戳
+
 axios.interceptors.request.use(
-  async function (config) {
-    const params = config.params || {}
-    const headers = Object.assign(config.headers || {})
-    if (token) {
-      headers.Authorization = token
+  function (config) {
+    const headers = config.headers || {}
+    if (!headers.Authorization) {
+      if (token) {
+        headers.Authorization = token
+      } else {
+        const savedCredentials = localStorage.getItem('auth_credentials')
+        if (savedCredentials) {
+          headers.Authorization = `Basic ${savedCredentials}`
+        }
+      }
     }
-    params._t = +new Date()
+    if ((config.method || 'get').toLowerCase() === 'get') {
+      config.params = { ...(config.params || {}), _t: Date.now() }
+    }
     config.headers = headers
     return config
   },
   function (error) {
-    console.log(error)
     return Promise.reject(error)
   }
 )
 
 axios.interceptors.response.use(
-  async function (res) {
+  function (res) {
     return res
   },
-  async function (err) {
-    const res = err.response
-    // const config = err?.config || res?.config
-    const status = res?.status
-    if (status === 401 || status === 403) {
-      navigateTo('/login')
+  function (err) {
+    const status = err.response?.status
+    // 仅在 401（管理员认证失败/过期）时清理登录状态并跳转登录页，避免 403（如测试通知应用级鉴权失败）误踢出管理员或造成重定向死循环
+    if (status === 401) {
+      try {
+        const authStore = useAuthStore()
+        authStore.clearAuthState()
+      } catch {
+        localStorage.removeItem('auth_credentials')
+        localStorage.removeItem('username')
+        delete axios.defaults.headers.common['Authorization']
+      }
+      if (window.location.pathname !== '/login') {
+        navigateTo('/login')
+      }
     }
     return Promise.reject(err)
   }
 )
 
-axios.interceptors.response.use(async function (res) {
+axios.interceptors.response.use(function (res) {
   const data = res.data
   const status = res.status
   if (status >= 200 && status < 300) {
@@ -130,9 +153,6 @@ axios.interceptors.response.use(async function (res) {
 })
 
 const req = axios.Axios.prototype.request
-/**
- * 覆盖全局request的方法，方便处理异常出现的情况
- */
 axios.Axios.prototype.request = function (config: IAxiosRequestConfig) {
   if (config.lockKey) {
     const source = CancelToken.source()
@@ -152,6 +172,9 @@ const http = {
   },
   post<P = any, T = any>(url: string, data?: any, config?: AxiosRequestConfig<any> | undefined) {
     return axios.post<IResData<P>, IResData<P>, T>(url, data, config)
+  },
+  put<P = any, T = any>(url: string, data?: any, config?: AxiosRequestConfig<any> | undefined) {
+    return axios.put<IResData<P>, IResData<P>, T>(url, data, config)
   },
   delete<P = any, T = any>(url: string, config?: AxiosRequestConfig<T> | undefined) {
     return axios.delete<IResData<P>, IResData<P>, T>(url, config)

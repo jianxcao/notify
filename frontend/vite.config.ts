@@ -2,17 +2,15 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import Unocss from 'unocss/vite'
 import Components from 'unplugin-vue-components/vite'
-import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 import svgLoader from 'vite-svg-loader'
 import AutoImport from 'unplugin-auto-import/vite'
-import vuetify from 'vite-plugin-vuetify'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// https://vite.dev/config/
 export default defineConfig({
   build: {
     outDir: 'dist',
+    cssMinify: 'esbuild',
     rollupOptions: {
       output: {
         advancedChunks: {
@@ -21,11 +19,6 @@ export default defineConfig({
               test: /node_modules\/(?:vue|vue-router|@vueuse\/core|pinia)/,
               name: 'common',
               priority: 1,
-            },
-            {
-              test: /node_modules\/(?:naive-ui)/,
-              name: 'ui',
-              priority: 2,
             },
           ],
         },
@@ -41,9 +34,6 @@ export default defineConfig({
     vue(),
     svgLoader(),
     Unocss(),
-    vuetify({
-      autoImport: true,
-    }),
     AutoImport({
       imports: ['vue', '@vueuse/core', 'vue-router', 'pinia'],
       dts: 'src/auto-imports.d.ts',
@@ -53,16 +43,16 @@ export default defineConfig({
       vueTemplate: true,
     }),
     Components({
-      resolvers: [NaiveUiResolver()],
-      dts: true,
+      dirs: ['src/components/ui'],
+      dts: 'components.d.ts',
     }),
     VitePWA({
       injectRegister: 'script',
       registerType: 'autoUpdate',
-      // strategies: 'injectManifest',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg}'],
-        navigateFallbackDenylist: [/.*\/api\/v\d+\/system\/logging.*/],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webmanifest}'],
+        navigateFallbackDenylist: [/^\/api\//],
+        cleanupOutdatedCaches: true,
         disableDevLogs: true,
       },
       injectManifest: {
@@ -73,28 +63,30 @@ export default defineConfig({
         type: 'module',
       },
       manifest: {
-        name: 'Notify',
+        name: 'Notify · 多渠道通知路由中枢',
         short_name: 'Notify',
+        description: '多渠道通知聚合、模板编排与插件路由平台',
+        lang: 'zh-CN',
         start_url: '/',
-        display: 'standalone',
         id: '/',
-        screenshots: [
-          {
-            src: '/bg.png',
-            sizes: '742x1332',
-            type: 'image/png',
-          },
-        ],
+        display: 'standalone',
+        display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
+        theme_color: '#0B1220',
+        background_color: '#0B1220',
         icons: [
+          {
+            src: '/logo.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+            purpose: 'any',
+          },
           {
             src: '/logo.png',
             sizes: '1024x1024',
             type: 'image/png',
-            purpose: 'any',
+            purpose: 'any maskable',
           },
         ],
-        theme_color: '#28243D',
-        background_color: '#28243D',
       },
     }),
   ],
@@ -105,7 +97,6 @@ export default defineConfig({
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-      Authorization: 'Basic YWRtaW46Q2lkc2ljLXNpc2phZC1yeXptdTE=',
     },
     proxy: {
       '/api': {

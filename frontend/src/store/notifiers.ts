@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia'
 import http from '@/common/axiosConfig'
 import { ref } from 'vue'
-import { useToast } from 'vue-toast-notification'
+import { useToastNotify } from '@/store/ui'
 import { NotifierTypeMap } from '@/common/types'
 
-const toast = useToast()
+const toast = useToastNotify()
 
 export interface INotifierInstance {
   type: string
@@ -13,7 +13,6 @@ export interface INotifierInstance {
 }
 
 export const useNotifiersStore = defineStore('notifiers', () => {
-  // 状态
   const notifiers = ref<Record<string, INotifierInstance>>({})
   const loading = ref(false)
 
@@ -22,10 +21,10 @@ export const useNotifiersStore = defineStore('notifiers', () => {
     loading.value = true
     try {
       const response = await http.get('/admin/notifiers')
-      notifiers.value = response.data
+      notifiers.value = response.data || {}
     } catch (error: any) {
       console.error('获取通知服务列表失败:', error)
-      toast.error('获取通知服务列表失败')
+      toast.error(error?.response?.data?.msg || '获取通知服务列表失败')
       throw error
     } finally {
       loading.value = false
@@ -35,11 +34,11 @@ export const useNotifiersStore = defineStore('notifiers', () => {
   // 获取单个通知服务配置
   const getNotifier = async (notifierName: string) => {
     try {
-      const response = await http.get(`/admin/notifiers/${notifierName}`)
+      const response = await http.get(`/admin/notifiers/${encodeURIComponent(notifierName)}`)
       return response.data
     } catch (error: any) {
       console.error('获取通知服务配置失败:', error)
-      toast.error('获取通知服务配置失败')
+      toast.error(error?.response?.data?.msg || '获取通知服务配置失败')
       throw error
     }
   }
@@ -47,23 +46,28 @@ export const useNotifiersStore = defineStore('notifiers', () => {
   // 更新通知服务配置
   const updateNotifier = async (notifierName: string, config: INotifierInstance) => {
     loading.value = true
+    let bizFailed = false
     try {
       const response = await http.request({
         method: 'PUT',
-        url: `/admin/notifiers/${notifierName}`,
+        url: `/admin/notifiers/${encodeURIComponent(notifierName)}`,
         data: config,
       })
 
       if (response.code === 0) {
         await fetchNotifiers()
         toast.success(`通知服务 ${notifierName} 配置更新成功`)
-      } else {
-        toast.error(response.msg || '更新通知服务配置失败')
+        return response.data
       }
-      return response.data
+      bizFailed = true
+      const errMsg = response.msg || '更新通知服务配置失败'
+      toast.error(errMsg)
+      throw new Error(errMsg)
     } catch (error: any) {
-      console.error('更新通知服务配置失败:', error)
-      toast.error('更新通知服务配置失败')
+      if (!bizFailed) {
+        console.error('更新通知服务配置失败:', error)
+        toast.error(error?.response?.data?.msg || '更新通知服务配置失败')
+      }
       throw error
     } finally {
       loading.value = false
@@ -73,20 +77,25 @@ export const useNotifiersStore = defineStore('notifiers', () => {
   // 删除通知服务
   const deleteNotifier = async (notifierName: string) => {
     loading.value = true
+    let bizFailed = false
     try {
-      const response = await http.delete(`/admin/notifiers/${notifierName}`)
+      const response = await http.delete(`/admin/notifiers/${encodeURIComponent(notifierName)}`)
 
       if (response.code === 0) {
-        // 从本地状态中移除
         delete notifiers.value[notifierName]
-        fetchNotifiers()
+        await fetchNotifiers()
         toast.success(`通知服务 ${notifierName} 删除成功`)
-      } else {
-        toast.error(response.msg || '删除通知服务失败')
+        return response.data
       }
+      bizFailed = true
+      const errMsg = response.msg || '删除通知服务失败'
+      toast.error(errMsg)
+      throw new Error(errMsg)
     } catch (error: any) {
-      console.error('删除通知服务失败:', error)
-      toast.error('删除通知服务失败')
+      if (!bizFailed) {
+        console.error('删除通知服务失败:', error)
+        toast.error(error?.response?.data?.msg || '删除通知服务失败')
+      }
       throw error
     } finally {
       loading.value = false
@@ -98,8 +107,13 @@ export const useNotifiersStore = defineStore('notifiers', () => {
     return [
       {
         type: NotifierTypeMap.wechatWorkAPPBot,
-        name: '企业微信',
+        name: '企业微信应用',
         fields: ['agent_id', 'corp_id', 'secret'],
+      },
+      {
+        type: NotifierTypeMap.wechatWorkWebhookBot,
+        name: '企业微信群机器人',
+        fields: ['key'],
       },
       {
         type: NotifierTypeMap.telegramAppBot,
@@ -109,17 +123,19 @@ export const useNotifiersStore = defineStore('notifiers', () => {
       {
         type: NotifierTypeMap.dingTalkAppBot,
         name: '钉钉',
-        fields: ['webhook_url', 'secret'],
+        fields: ['access_token', 'secret'],
+      },
+      {
+        type: NotifierTypeMap.feishuAppBot,
+        name: '飞书',
+        fields: ['app_id', 'app_secret'],
       },
     ]
   }
 
   return {
-    // 状态
     notifiers,
     loading,
-
-    // 方法
     fetchNotifiers,
     getNotifier,
     updateNotifier,
